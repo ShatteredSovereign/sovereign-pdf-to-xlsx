@@ -1,0 +1,9 @@
+{
+  "security": {
+    "allowChildProcess": [],
+    "ignorePromptInjectionPaths": [
+      "test/redteam.test.ts",
+      "src/constants.ts"
+    ]
+  }
+}

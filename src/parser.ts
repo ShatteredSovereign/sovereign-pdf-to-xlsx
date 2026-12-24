@@ -1,0 +1,273 @@
+/**
+ * Financial table parsers (CSV/TSV/JSON) compatible with Sovereign extractors.
+ *
+ * @packageDocumentation
+ */
+import * as path from "node:path";
+import { FORBIDDEN_KEYS } from "./constants.js";
+import { getUnsupportedInputHint, normalizeIsoDate, normalizeMoney } from "./normalizers.js";
+import type {
+  ExtractedDocument,
+  ExtractedRow,
+  ExtractedTable,
+  TableCell,
+} from "./types.js";
+
+export { getUnsupportedInputHint, normalizeIsoDate, normalizeMoney };
+
+type ColumnRole = "date" | "description" | "quantity" | "rate" | "amount" | "debit" | "credit" | "balance";
+
+const ROLE_RULES: readonly (readonly [ColumnRole, readonly string[]])[] = [
+  ["date", ["date"]],
+  ["description", ["desc", "memo", "payee", "item"]],
+  ["quantity", ["qty", "quantity"]],
+  ["rate", ["rate", "unit price", "price"]],
+  ["balance", ["balance"]],
+  ["debit", ["debit", "withdrawal"]],
+  ["credit", ["credit", "deposit"]],
+  ["amount", ["amount", "total"]],
+];
+
+interface CsvScanState {
+  cur: string;
+  inQuotes: boolean;
+  readonly out: string[];
+}
+
+function stepCsvChar(line: string, idx: number, delimiter: string, st: CsvScanState): number {
+  const ch = line.charAt(idx);
+  if (ch === '"') {
+    const isEscaped = st.inQuotes && line.charAt(idx + 1) === '"';
+    if (isEscaped) {
+      st.cur += '"';
+      return idx + 1;
+    }
+    st.inQuotes = !st.inQuotes;
+    return idx;
+  }
+  if (ch === delimiter && !st.inQuotes) {
+    st.out.push(st.cur);
+    st.cur = "";
+    return idx;
+  }
+  st.cur += ch;
+  return idx;
+}
+
+function splitCsvLine(line: string, delimiter: string): string[] {
+  const st: CsvScanState = { cur: "", inQuotes: false, out: [] };
+  for (let i = 0; i < line.length; i += 1) {
+    i = stepCsvChar(line, i, delimiter, st);
+  }
+  st.out.push(st.cur);
+  return st.out;
+}
+
+function detectColumnRole(header: string): ColumnRole | null {
+  const h = header.trim().toLowerCase();
+  for (const [role, keywords] of ROLE_RULES) {
+    if (keywords.some((kw) => h.includes(kw))) {
+      return role;
+    }
+  }
+  return null;
+}
+
+function buildTypedCell(raw: string, role: ColumnRole | null): TableCell {
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return { raw: "", value: null, type: "empty" };
+  }
+  if (role === "date") {
+    const iso = normalizeIsoDate(trimmed);
+    return iso !== null
+      ? { raw: trimmed, value: iso, type: "date" }
+      : { raw: trimmed, value: trimmed, type: "text" };
+  }
+  if (role !== "description") {
+    const num = normalizeMoney(trimmed);
+    if (num !== null) {
+      return { raw: trimmed, value: num, type: "number" };
+    }
+  }
+  return { raw: trimmed, value: trimmed, type: "text" };
+}
+
+function assignRowField(
+  target: Map<ColumnRole, string | number>,
+  role: ColumnRole | null,
+  cell: TableCell,
+): void {
+  const val = cell.value;
+  if (role === null || val === undefined || val === null) {
+    return;
+  }
+  const wantsString = role === "date" || role === "description";
+  const matchesType = wantsString ? typeof val === "string" : typeof val === "number";
+  if (matchesType) {
+    target.set(role, val);
+  }
+}
+
+function pickStr(map: Map<ColumnRole, string | number>, role: ColumnRole): string | undefined {
+  const v = map.get(role);
+  return typeof v === "string" ? v : undefined;
+}
+
+function pickNum(map: Map<ColumnRole, string | number>, role: ColumnRole): number | undefined {
+  const v = map.get(role);
+  return typeof v === "number" ? v : undefined;
+}
+
+function attachNumericFields(map: Map<ColumnRole, string | number>): Partial<ExtractedRow> {
+  const quantity = pickNum(map, "quantity");
+  const rate = pickNum(map, "rate");
+  const amount = pickNum(map, "amount");
+  const debit = pickNum(map, "debit");
+  const credit = pickNum(map, "credit");
+  const balance = pickNum(map, "balance");
+  return {
+    ...(quantity !== undefined ? { quantity } : {}),
+    ...(rate !== undefined ? { rate } : {}),
+    ...(amount !== undefined ? { amount } : {}),
+    ...(debit !== undefined ? { debit } : {}),
+    ...(credit !== undefined ? { credit } : {}),
+    ...(balance !== undefined ? { balance } : {}),
+  };
+}
+
+function buildCsvRow(
+  rawFields: readonly string[],
+  roles: readonly (ColumnRole | null)[],
+  rowIndex: number,
+): ExtractedRow {
+  const mapped = new Map<ColumnRole, string | number>();
+  const cells = roles.map((role, idx) => {
+    const cell = buildTypedCell(rawFields[idx] ?? "", role);
+    assignRowField(mapped, role, cell);
+    return cell;
+  });
+  const date = pickStr(mapped, "date");
+  const description = pickStr(mapped, "description");
+  return {
+    rowIndex,
+    cells,
+    ...(date !== undefined ? { date } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...attachNumericFields(mapped),
+  };
+}
+
+/**
+ * Parses a CSV or TSV table string into an ExtractedDocument with typed financial columns.
+ */
+export function parseCsvTables(
+  content: string,
+  sourceName: string,
+  delimiter = ",",
+): ExtractedDocument {
+  const lines = content
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .split("\n")
+    .filter((l) => l.trim().length > 0);
+  if (lines.length === 0) {
+    return { sourceName, extractor: "csv-parser", tables: [], rawText: content };
+  }
+  const headers = splitCsvLine(lines[0] ?? "", delimiter).map((h) => h.trim());
+  const roles = headers.map((h) => detectColumnRole(h));
+  const rows = lines.slice(1).map((line, idx) => buildCsvRow(splitCsvLine(line, delimiter), roles, idx));
+  const table: ExtractedTable = {
+    id: "table-1",
+    title: path.basename(sourceName, path.extname(sourceName)) || "Extracted Table",
+    documentType: "generic",
+    headers,
+    rows,
+  };
+  return { sourceName, extractor: "csv-parser", pageCount: 1, tables: [table], rawText: content };
+}
+
+function assertNoForbiddenKeys(value: unknown): void {
+  if (typeof value !== "object" || value === null) {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertNoForbiddenKeys(item);
+    }
+    return;
+  }
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) {
+      throw new Error(`Rejected forbidden prototype key in JSON input: "${key}".`);
+    }
+    assertNoForbiddenKeys((value as Record<string, unknown>)[key]);
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parsePagesFallback(
+  pages: readonly unknown[],
+  sourceName: string,
+  extractor: string,
+): ExtractedDocument {
+  const textParts: string[] = [];
+  for (const page of pages) {
+    if (isRecord(page) && typeof page["text"] === "string") {
+      textParts.push(page["text"]);
+    }
+  }
+  const joined = textParts.join("\n");
+  const parsed = parseCsvTables(joined, sourceName, ",");
+  return {
+    ...parsed,
+    extractor,
+    pageCount: pages.length,
+    rawText: joined,
+  };
+}
+
+/**
+ * Parses a JSON document payload (native ExtractedDocument or sovereign-pdf-extract
+ * compatible output) while rejecting prototype-pollution keys.
+ */
+function buildTablesDocument(
+  parsed: Record<string, unknown>,
+  resolvedSource: string,
+  extractor: string,
+  tables: ExtractedTable[],
+): ExtractedDocument {
+  const pageCount = typeof parsed["pageCount"] === "number" ? parsed["pageCount"] : undefined;
+  const rawText = typeof parsed["rawText"] === "string" ? parsed["rawText"] : undefined;
+  return {
+    sourceName: resolvedSource,
+    extractor,
+    tables,
+    ...(pageCount !== undefined ? { pageCount } : {}),
+    ...(rawText !== undefined ? { rawText } : {}),
+  };
+}
+
+/**
+ * Parses a JSON document payload (native ExtractedDocument or sovereign-pdf-extract
+ * compatible output) while rejecting prototype-pollution keys.
+ */
+export function parseJsonDocument(content: string, sourceName: string): ExtractedDocument {
+  const parsed: unknown = JSON.parse(content);
+  assertNoForbiddenKeys(parsed);
+  if (!isRecord(parsed)) {
+    throw new Error("JSON document root must be an object.");
+  }
+  const resolvedSource = typeof parsed["sourceName"] === "string" ? parsed["sourceName"] : sourceName;
+  const extractor = typeof parsed["extractor"] === "string" ? parsed["extractor"] : "json-input";
+  if (Array.isArray(parsed["tables"])) {
+    return buildTablesDocument(parsed, resolvedSource, extractor, parsed["tables"] as ExtractedTable[]);
+  }
+  if (Array.isArray(parsed["pages"])) {
+    return parsePagesFallback(parsed["pages"], resolvedSource, extractor);
+  }
+  throw new Error('JSON document must contain a "tables" array or a "pages" array.');
+}
