@@ -1,6 +1,6 @@
 {
   "name": "sovereign-pdf-to-xlsx",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Zero-dependency TypeScript financial table harness: deterministic sanitize, math verify, airgapped BYOK/local escalation, and pure-TS .xlsx emitter for Grok Build and Node.js.",
   "license": "MIT",
   "author": "Tyler Tolbert",

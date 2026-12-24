@@ -475,6 +475,12 @@ export interface CliIo {
   readonly isCi: boolean;
   /** Optional fetch implementation override. */
   readonly fetchImpl?: typeof fetch;
+  /** Optional CLI script path override for install-mode detection. */
+  readonly scriptPath?: string;
+  /** Optional environment map override for install-mode detection. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Optional package-manager command runner override for testing updates. */
+  readonly commandRunner?: (file: string, args: readonly string[]) => { readonly status: number; readonly stdout: string; readonly stderr: string };
 }
 
 /** Result returned by runCli. */

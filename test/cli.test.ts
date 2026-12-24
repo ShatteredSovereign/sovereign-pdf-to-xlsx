@@ -107,7 +107,7 @@ describe("CLI, checkUpdate, and feedback", () => {
 
     const newer = await checkUpdate({
       currentVersion: "0.1.0",
-      fetchImpl: (async () => new Response(JSON.stringify({ version: "0.2.0" }), { status: 200 })) as typeof fetch,
+      fetchImpl: (async () => new Response(JSON.stringify({ version: "9.9.9" }), { status: 200 })) as typeof fetch,
     });
     expect(newer.status).toBe("update-available");
 
@@ -162,7 +162,7 @@ describe("CLI, checkUpdate, and feedback", () => {
     expect(convErr.getErr()).toContain("Error:");
 
     const cuText = makeIo({
-      fetchImpl: (async () => new Response(JSON.stringify({ version: "0.2.0" }), { status: 200 })) as typeof fetch,
+      fetchImpl: (async () => new Response(JSON.stringify({ version: "9.9.9" }), { status: 200 })) as typeof fetch,
     });
     expect((await runCli(["check-update"], cuText.io)).exitCode).toBe(0);
     expect(cuText.getOut()).toContain("Update available");

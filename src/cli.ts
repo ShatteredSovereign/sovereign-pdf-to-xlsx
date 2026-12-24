@@ -1,13 +1,13 @@
 /**
  * CLI command dispatcher for sovereign-pdf-to-xlsx.
  *
- * Subcommands: convert, verify, check-update, feedback, --help, --version.
+ * Subcommands: convert, verify, check-update, update, feedback, --help, --version.
  *
  * @packageDocumentation
  */
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { checkUpdate } from "./checkUpdate.js";
+import { handleUpdateCommand } from "./updateCommand.js";
 import { PACKAGE_NAME, PACKAGE_VERSION, REPO_URL } from "./constants.js";
 import { buildFeedbackUrl } from "./feedback.js";
 import { getUnsupportedInputHint, parseCsvTables, parseJsonDocument } from "./parser.js";
@@ -72,7 +72,8 @@ function formatHelp(io: CliIo): string {
     "Usage:",
     `  ${PACKAGE_NAME} convert <file> --intake-dir <dir> --output-dir <dir> [--out <name.xlsx>] [--local-only] [--strict] [--json]`,
     `  ${PACKAGE_NAME} verify <file> [--strict] [--json]`,
-    `  ${PACKAGE_NAME} check-update [--json]`,
+    `  ${PACKAGE_NAME} check-update [--apply] [--dry-run] [--json]`,
+    `  ${PACKAGE_NAME} update [--dry-run] [--json]`,
     `  ${PACKAGE_NAME} feedback [--bug | --feature] [--title <text>] [--summary <text>] [--logs <text>] [--json]`,
     "",
     "Options:",
@@ -191,16 +192,6 @@ async function handleVerify(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
   }
 }
 
-async function handleCheckUpdate(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
-  const res = await checkUpdate(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {});
-  if (flags.booleans.has("--json")) {
-    io.stdout(JSON.stringify(res) + "\n");
-  } else {
-    io.stdout(`${res.message}\n`);
-  }
-  return { exitCode: res.status === "error" ? 1 : 0 };
-}
-
 function handleFeedback(flags: ParsedFlags, io: CliIo): CliResult {
   const isFeature = flags.booleans.has("--feature");
   const title = flags.values.get("--title");
@@ -225,7 +216,6 @@ type CommandHandler = (flags: ParsedFlags, io: CliIo) => Promise<CliResult> | Cl
 const COMMAND_HANDLERS: ReadonlyMap<string, CommandHandler> = new Map<string, CommandHandler>([
   ["convert", handleConvert],
   ["verify", handleVerify],
-  ["check-update", handleCheckUpdate],
   ["feedback", handleFeedback],
 ]);
 
@@ -245,6 +235,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<CliRes
   if (cmd === "--version" || cmd === "-v") {
     io.stdout(`${PACKAGE_VERSION}\n`);
     return { exitCode: 0 };
+  }
+  if (cmd === "check-update" || cmd === "update") {
+    return handleUpdateCommand(cmd, argv.slice(1), io);
   }
   const handler = COMMAND_HANDLERS.get(cmd ?? "");
   if (handler === undefined) {

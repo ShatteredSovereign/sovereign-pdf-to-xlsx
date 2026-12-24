@@ -88,3 +88,30 @@ export { convertFileInAirgap, runPipeline } from "./pipeline.js";
 export { checkUpdate, isNewerVersion } from "./checkUpdate.js";
 export type { CheckUpdateOptions } from "./checkUpdate.js";
 export { buildFeedbackUrl, NEW_ISSUE_URL, redactText } from "./feedback.js";
+export {
+  BUILD_AGE_HINT_DAYS,
+  TOOL_RELEASE_DATE,
+  buildAgeDays,
+  buildAgeHintLine,
+  isAgeHintSuppressed,
+  parseIsoDateUtc,
+} from "./updateNotice.js";
+export type { BuildAgeHintInput } from "./updateNotice.js";
+export {
+  applyUpdate,
+  classifyInstallPath,
+  detectInstallMode,
+  detectLocalPackageManager,
+  isGlobalInstall,
+  spawnTarget,
+  upgradeCommandFor,
+} from "./selfUpdate.js";
+export type {
+  ApplyUpdateOptions,
+  CommandRunner,
+  InstallDetectInput,
+  InstallMode,
+  PackageManager,
+  UpdateOutcome,
+} from "./selfUpdate.js";
+export { handleUpdateCommand } from "./updateCommand.js";

@@ -56,8 +56,9 @@ sovereign-pdf-to-xlsx convert statement.csv \
 # Verify extracted tables (CSV, TSV, or sovereign-pdf-extract JSON) without writing .xlsx
 sovereign-pdf-to-xlsx verify ./intake/statement.json --strict --json
 
-# Manual-only npm update check (never runs automatically)
+# Manual-only npm update check and opt-in global upgrade (never runs automatically)
 sovereign-pdf-to-xlsx check-update
+sovereign-pdf-to-xlsx update --dry-run
 
 # Generate a redacted GitHub bug or feature URL
 sovereign-pdf-to-xlsx feedback --bug --title "Balance check question"

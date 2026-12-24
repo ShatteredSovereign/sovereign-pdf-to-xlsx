@@ -5,11 +5,31 @@
  * @packageDocumentation
  */
 import { runCli } from "./cli.js";
+import { PACKAGE_NAME, PACKAGE_VERSION } from "./constants.js";
+import { buildAgeHintLine, TOOL_RELEASE_DATE } from "./updateNotice.js";
 
-const result = await runCli(process.argv.slice(2), {
+const argv = process.argv.slice(2);
+const isCi = Boolean(process.env["CI"] && process.env["CI"] !== "false" && process.env["CI"] !== "0");
+
+const result = await runCli(argv, {
   stdout: (text) => process.stdout.write(text),
   stderr: (text) => process.stderr.write(text),
   isTty: Boolean(process.stdout.isTTY),
-  isCi: Boolean(process.env["CI"]),
+  isCi,
+  ...(process.argv[1] !== undefined ? { scriptPath: process.argv[1] } : {}),
+  env: process.env,
 });
+
+// Offline build-age hint: stderr only, interactive terminals only, zero network calls.
+const ageHint = buildAgeHintLine({
+  toolName: PACKAGE_NAME,
+  version: PACKAGE_VERSION,
+  releaseDate: TOOL_RELEASE_DATE,
+  now: new Date(),
+  isStderrTty: Boolean(process.stderr.isTTY),
+  argv,
+  env: process.env,
+});
+if (ageHint !== null) process.stderr.write(ageHint + "\n");
+
 process.exitCode = result.exitCode;
