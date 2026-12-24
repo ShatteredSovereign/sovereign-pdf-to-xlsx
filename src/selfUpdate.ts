@@ -73,6 +73,12 @@ function pathsForPath(p: string): path.PlatformPath {
   return p.includes("\\") || /^[a-zA-Z]:/.test(p) ? path.win32 : path.posix;
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
 function modeFromGlobalPrefix(normalized: string, env: InstallDetectInput["env"]): InstallMode | null {
   const prefixes: ReadonlyArray<readonly [string | undefined, InstallMode]> = [
     [env["npm_config_prefix"], "global-npm"],
@@ -81,7 +87,7 @@ function modeFromGlobalPrefix(normalized: string, env: InstallDetectInput["env"]
   ];
   for (const [prefix, mode] of prefixes) {
     if (prefix === undefined || prefix === "") continue;
-    const base = normalizePath(prefix).replace(/\/+$/, "");
+    const base = stripTrailingSlashes(normalizePath(prefix));
     const underPrefix = normalized.startsWith(base + "/") ? normalized.slice(base.length + 1) : "";
     if (/^(?:lib\/)?node_modules\//.test(underPrefix)) return mode;
   }
