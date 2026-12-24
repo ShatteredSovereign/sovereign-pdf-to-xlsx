@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to `sovereign-pdf-to-xlsx` will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-24
+
+### Added
+- Deterministic zero-LLM pre-model sanitizer (`scanUntrustedText`, `sanitizeUntrustedDocument`, `neutralizeSpreadsheetFormula`) blocking Trojan Source bidi overrides, zero-width characters, Unicode tags, and prompt-injection payloads with quarantine support.
+- Least-privilege filesystem and network airgap policy (`resolveContainedPath`, `validateAirgapPolicy`, `validateInferenceEndpoint`) with symlink-escape and SSRF protection.
+- Financial table parsers (`parseCsvTables`, `parseJsonDocument`, `normalizeMoney`, `normalizeIsoDate`) compatible with `sovereign-pdf-extract`, `sovereign-ooxml-text-extract`, and `sovereign-file-intake` payloads plus sibling diagnostic cross-hints on unsupported formats.
+- Hard financial math and invariant verifier (`verifyDocumentMath`) checking running balances, closing balances, column totals, line-item `qty * rate === amount`, and row confidence with 0-100 `fidelityScore` and structured `review.flags`.
+- Provider-agnostic selective row escalation (`escalateFlaggedRows`) supporting OpenAI-compatible, xAI/Grok, Anthropic, Gemini, Ollama/vLLM/llama.cpp, and custom adapters with strict JSON validation and automatic math re-verification.
+- Zero-dependency pure-TypeScript ZIP (`src/zipWriter.ts`) and OOXML `.xlsx` workbook emitter (`src/xlsxWriter.ts`) producing three-sheet workbooks (`Extracted Tables`, `Review Flags`, `Audit Trail`) with typed numbers, ISO dates, live `=SUM(...)` and `=ROUND(...)` tie-out formulas, page/bbox citations, and yellow/red review-flag cell fills.
+- Full CLI (`convert`, `verify`, `check-update`, `feedback`, `--help`, `--version`) with redacted GitHub issue URLs and zero CI/pipe/JSON noise.
