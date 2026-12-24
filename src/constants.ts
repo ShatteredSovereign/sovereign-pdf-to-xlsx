@@ -8,7 +8,7 @@
 export const PACKAGE_NAME = "sovereign-pdf-to-xlsx";
 
 /** Current package version. */
-export const PACKAGE_VERSION = "0.1.0";
+export const PACKAGE_VERSION = "0.1.1";
 
 /** Canonical GitHub repository URL. */
 export const REPO_URL = "https://github.com/ShatteredSovereign/sovereign-pdf-to-xlsx";
