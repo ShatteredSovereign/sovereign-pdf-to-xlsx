@@ -170,7 +170,8 @@ export function neutralizeSpreadsheetFormula(text: string): string {
     return text;
   }
   const first = text.charAt(0);
-  if (FORMULA_TRIGGER_CHARS.has(first)) {
+  const trimmedFirst = text.trimStart().charAt(0);
+  if (FORMULA_TRIGGER_CHARS.has(first) || FORMULA_TRIGGER_CHARS.has(trimmedFirst)) {
     return `'${text}`;
   }
   return text;

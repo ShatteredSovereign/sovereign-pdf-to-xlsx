@@ -48,6 +48,17 @@ function round2(n: number): number {
   return Math.round(n * CENTS_SCALE) / CENTS_SCALE;
 }
 
+function exceedsTolerance(discrepancy: number, tolerance: number): boolean {
+  return !Number.isFinite(discrepancy) || Math.abs(discrepancy) > tolerance;
+}
+
+function assertValidOption(name: string, value: number): number {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(`${name} must be a finite non-negative number (got ${String(value)}).`);
+  }
+  return value;
+}
+
 function rowDelta(row: ExtractedRow): number | null {
   if (row.amount !== undefined) {
     return row.amount;
@@ -64,7 +75,7 @@ function pushFlag(ctx: VerifyContext, flag: Omit<ReviewFlag, "id">): void {
 }
 
 function checkRowConfidence(table: ExtractedTable, row: ExtractedRow, ctx: VerifyContext): void {
-  if (row.confidence !== undefined && row.confidence < ctx.minConfidence) {
+  if (row.confidence !== undefined && (!Number.isFinite(row.confidence) || row.confidence < ctx.minConfidence)) {
     pushFlag(ctx, {
       code: "LOW_CONFIDENCE",
       severity: "warning",
@@ -83,7 +94,7 @@ function checkLineItemMath(table: ExtractedTable, row: ExtractedRow, ctx: Verify
   ctx.checkedLineItems += 1;
   const expected = round2(row.quantity * row.rate);
   const discrepancy = round2(row.amount - expected);
-  if (Math.abs(discrepancy) > ctx.tolerance) {
+  if (exceedsTolerance(discrepancy, ctx.tolerance)) {
     pushFlag(ctx, {
       code: "LINE_ITEM_MISMATCH",
       severity: "error",
@@ -117,7 +128,7 @@ function recordBalanceMismatch(
 ): void {
   const actual = row.balance ?? 0;
   const discrepancy = round2(actual - expected);
-  if (Math.abs(discrepancy) <= ctx.tolerance) return;
+  if (!exceedsTolerance(discrepancy, ctx.tolerance)) return;
   pushFlag(ctx, {
     code: "BALANCE_MISMATCH",
     severity: "error",
@@ -156,7 +167,7 @@ function checkClosingBalance(
   }
   ctx.checkedBalances += 1;
   const discrepancy = round2(table.closingBalance - computedClosing);
-  if (Math.abs(discrepancy) > ctx.tolerance) {
+  if (exceedsTolerance(discrepancy, ctx.tolerance)) {
     pushFlag(ctx, {
       code: "CLOSING_BALANCE_MISMATCH",
       severity: "error",
@@ -203,7 +214,7 @@ function checkOneColumnTotal(
   ctx.checkedTotals += 1;
   const computed = sumColumn(table, colIndex);
   const discrepancy = round2(computed - statedTotal);
-  if (Math.abs(discrepancy) > ctx.tolerance) {
+  if (exceedsTolerance(discrepancy, ctx.tolerance)) {
     pushFlag(ctx, {
       code: "COLUMN_TOTAL_MISMATCH",
       severity: "error",
@@ -241,8 +252,8 @@ export function verifyDocumentMath(
   options: VerifyMathOptions = {},
 ): MathVerificationResult {
   const ctx: VerifyContext = {
-    tolerance: options.pennyTolerance ?? DEFAULT_PENNY_TOLERANCE,
-    minConfidence: options.minConfidence ?? DEFAULT_MIN_CONFIDENCE,
+    tolerance: assertValidOption("pennyTolerance", options.pennyTolerance ?? DEFAULT_PENNY_TOLERANCE),
+    minConfidence: assertValidOption("minConfidence", options.minConfidence ?? DEFAULT_MIN_CONFIDENCE),
     flags: [],
     checkedRows: 0,
     checkedBalances: 0,
