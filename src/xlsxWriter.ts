@@ -64,11 +64,11 @@ function makeTextCellXml(ref: string, rawText: string, style: number): string {
 }
 
 function makeNumberCellXml(ref: string, val: number, style: number): string {
-  return `<c r="${ref}" t="n" s="${style}"><v>${val}</v></c>`;
+  return Number.isFinite(val) ? `<c r="${ref}" t="n" s="${style}"><v>${val}</v></c>` : makeTextCellXml(ref, "", style);
 }
 
 function makeOptionalNumberXml(ref: string, val: number | undefined, numStyle: number, textStyle: number): string {
-  return val !== undefined ? makeNumberCellXml(ref, val, numStyle) : makeTextCellXml(ref, "", textStyle);
+  return val !== undefined && Number.isFinite(val) ? makeNumberCellXml(ref, val, numStyle) : makeTextCellXml(ref, "", textStyle);
 }
 
 function makeFormulaCellXml(ref: string, formula: string, style: number): string {

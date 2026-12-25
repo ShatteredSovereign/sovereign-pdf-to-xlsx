@@ -4,6 +4,7 @@
  * @packageDocumentation
  */
 import * as crypto from "node:crypto";
+import { constants as fsConstants } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
@@ -117,7 +118,53 @@ function defaultOutputName(inputFileName: string): string {
   return `${stem}.xlsx`;
 }
 
+const NOFOLLOW_FLAG = (fsConstants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
+const READ_OPEN_FLAGS = fsConstants.O_RDONLY | NOFOLLOW_FLAG;
+
+function assertValidMaxInputBytes(value: number): number {
+  if (!Number.isFinite(value) || value < 1) {
+    throw new RangeError(`maxInputBytes must be a finite positive number (got ${String(value)}).`);
+  }
+  return Math.floor(value);
+}
+
+async function readDescriptorBounded(filePath: string, maxBytes: number): Promise<Uint8Array> {
+  const fh = await fs.open(filePath, READ_OPEN_FLAGS);
+  try {
+    const stat = await fh.stat();
+    if (!stat.isFile()) {
+      throw new Error("Input path is not a regular file.");
+    }
+    if (stat.size > maxBytes) {
+      throw new Error(`Input file exceeds airgap maxInputBytes (${maxBytes}).`);
+    }
+    const buf = Buffer.allocUnsafe(stat.size);
+    const { bytesRead } = await fh.read(buf, 0, stat.size, 0);
+    return new Uint8Array(buf.subarray(0, bytesRead));
+  } finally {
+    await fh.close();
+  }
+}
+
+async function writeOutputAtomic(targetPath: string, data: Uint8Array): Promise<void> {
+  const tmpPath = `${targetPath}.${String(process.pid)}.${crypto.randomUUID()}.tmp`;
+  try {
+    const fh = await fs.open(tmpPath, "wx", 0o600);
+    try {
+      await fh.writeFile(data);
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    await fs.rename(tmpPath, targetPath);
+  } catch (err) {
+    await fs.rm(tmpPath, { force: true });
+    throw err;
+  }
+}
+
 async function readAirgappedInput(inputFile: string, airgap: AirgapPolicy): Promise<{ bytes: Uint8Array; baseName: string }> {
+  const maxBytes = assertValidMaxInputBytes(airgap.maxInputBytes ?? DEFAULT_MAX_INPUT_BYTES);
   const dirCheck = await validateAirgapDirectories(airgap);
   if (!dirCheck.allowed) {
     throw new Error(dirCheck.reason ?? "Invalid airgap directories.");
@@ -126,12 +173,7 @@ async function readAirgappedInput(inputFile: string, airgap: AirgapPolicy): Prom
   if (!inCheck.allowed || inCheck.resolvedPath === undefined) {
     throw new Error(inCheck.reason ?? "Input path denied by airgap policy.");
   }
-  const stat = await fs.stat(inCheck.resolvedPath);
-  const maxBytes = airgap.maxInputBytes ?? DEFAULT_MAX_INPUT_BYTES;
-  if (stat.size > maxBytes) {
-    throw new Error(`Input file exceeds airgap maxInputBytes (${maxBytes}).`);
-  }
-  const bytes = new Uint8Array(await fs.readFile(inCheck.resolvedPath));
+  const bytes = await readDescriptorBounded(inCheck.resolvedPath, maxBytes);
   return { bytes, baseName: path.basename(inCheck.resolvedPath) };
 }
 
@@ -152,6 +194,6 @@ export async function convertFileInAirgap(
   if (!outCheck.allowed || outCheck.resolvedPath === undefined) {
     throw new Error(outCheck.reason ?? "Output path denied by airgap policy.");
   }
-  await fs.writeFile(outCheck.resolvedPath, result.workbook.buffer);
+  await writeOutputAtomic(outCheck.resolvedPath, result.workbook.buffer);
   return { ...result, outputPath: outCheck.resolvedPath };
 }
