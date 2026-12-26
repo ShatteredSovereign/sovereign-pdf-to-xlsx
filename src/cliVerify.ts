@@ -80,7 +80,7 @@ export async function runVerifyFile(
     const prepared = prepareFinancialDocument(sanitizer.document);
     const reconciliation = reconcileBankStatement(prepared.document);
     const verification = applyReconciliationGate(verifyDocumentMath(prepared.document), reconciliation);
-    assertReconciliationAllowsEmit(reconciliation, options.allowReconciliationMismatch);
+    assertReconciliationAllowsEmit(reconciliation, options.allowReconciliationMismatch, prepared.document);
     printVerifyOutput({
       sourceName: doc.sourceName,
       sanitizer,

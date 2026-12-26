@@ -1,12 +1,13 @@
 /**
- * Deterministic Form 1099-B parser (proceeds, basis, wash sale, term).
+ * Deterministic Form 1099-B parser (proceeds, basis, wash sale, term, lots).
  *
  * @packageDocumentation
  */
 import { extractBoxes, type BoxSpec } from "./taxBoxes.js";
 import { extractLabeledName, extractTaxYear } from "./taxDetect.js";
+import { parse1099BLots, parse1099BSummary } from "./tax1099bLots.js";
 import { findMaskedEin, findMaskedSsn } from "./tinMask.js";
-import type { ParsedTaxForm, TaxFormBox } from "./taxTypes.js";
+import type { ParsedTaxForm, Tax1099BLot, Tax1099BSummary, TaxFormBox } from "./taxTypes.js";
 
 const B_SPECS: readonly BoxSpec[] = [
   { box: "1a", label: "Description of property", needles: ["description of property", "box 1a"] },
@@ -29,23 +30,105 @@ function termBox(text: string): TaxFormBox | undefined {
   return undefined;
 }
 
-/** Parses Form 1099-B text into a typed tax-form record. */
-export function parse1099B(text: string): ParsedTaxForm {
-  const boxes = extractBoxes(text, B_SPECS);
-  const term = termBox(text);
-  if (term !== undefined) boxes.push(term);
+function sumLots(lots: readonly Tax1099BLot[], key: "proceedsCents" | "basisCents" | "washSaleCents"): number {
+  let total = 0;
+  for (const lot of lots) total += lot[key] ?? 0;
+  return total;
+}
+
+function upsertAmount(boxes: TaxFormBox[], box: string, label: string, amountCents: number): void {
+  const idx = boxes.findIndex((b) => b.box === box);
+  const next: TaxFormBox = { box, label, amountCents };
+  if (idx === -1) boxes.push(next);
+  else boxes[idx] = next;
+}
+
+function applyLotTotals(boxes: TaxFormBox[], lots: readonly Tax1099BLot[], summary: Tax1099BSummary | undefined): void {
+  if (lots.length === 0) return;
+  upsertAmount(boxes, "1d", "Proceeds", summary?.proceedsCents ?? sumLots(lots, "proceedsCents"));
+  upsertAmount(boxes, "1e", "Cost or other basis", summary?.basisCents ?? sumLots(lots, "basisCents"));
+  upsertWashTotal(boxes, lots);
+  if (summary?.gainLossCents !== undefined) upsertAmount(boxes, "gain", "Gain or loss", summary.gainLossCents);
+}
+
+function upsertWashTotal(boxes: TaxFormBox[], lots: readonly Tax1099BLot[]): void {
+  const wash = sumLots(lots, "washSaleCents");
+  if (wash === 0 && !lots.some((lot) => lot.washSaleCents !== undefined)) return;
+  upsertAmount(boxes, "1g", "Wash sale loss disallowed", wash);
+}
+
+function boxAmount(boxes: readonly TaxFormBox[], box: string): number | undefined {
+  return boxes.find((b) => b.box === box)?.amountCents;
+}
+
+function assignLotField<K extends keyof Tax1099BLot>(
+  lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] },
+  key: K,
+  value: Tax1099BLot[K] | undefined,
+): void {
+  if (value !== undefined) lot[key] = value;
+}
+
+function boxesLackLot(proceeds: number | undefined, basis: number | undefined, description: string | undefined): boolean {
+  return proceeds === undefined && basis === undefined && description === undefined;
+}
+
+function assignLotTerm(lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] }, text: string): void {
+  const term = termBox(text)?.text;
+  if (term === "short-term" || term === "long-term") lot.term = term;
+}
+
+function synthesizeLot(boxes: readonly TaxFormBox[], text: string): Tax1099BLot | undefined {
+  const proceeds = boxAmount(boxes, "1d");
+  const basis = boxAmount(boxes, "1e");
+  const wash = boxAmount(boxes, "1g");
+  const description = boxes.find((b) => b.box === "1a")?.text;
+  if (boxesLackLot(proceeds, basis, description)) return undefined;
+  const lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] } = {
+    gainLossCents: (proceeds ?? 0) - (basis ?? 0) + (wash ?? 0),
+  };
+  assignLotField(lot, "description", description);
+  assignLotField(lot, "proceedsCents", proceeds);
+  assignLotField(lot, "basisCents", basis);
+  assignLotField(lot, "washSaleCents", wash);
+  assignLotTerm(lot, text);
+  return lot;
+}
+
+function resolveLots(parsedLots: readonly Tax1099BLot[], boxes: readonly TaxFormBox[], text: string): Tax1099BLot[] {
+  if (parsedLots.length > 0) return [...parsedLots];
+  const fallback = synthesizeLot(boxes, text);
+  return fallback === undefined ? [] : [fallback];
+}
+
+function optionalFormFields(text: string): Pick<ParsedTaxForm, "taxYear" | "payerName" | "recipientName" | "payerTin" | "recipientTin"> {
   const taxYear = extractTaxYear(text);
   const payerName = extractLabeledName(text, ["payer name", "payer:"]);
   const recipientName = extractLabeledName(text, ["recipient name", "recipient:"]);
   const payerTin = findMaskedEin(text);
   const recipientTin = findMaskedSsn(text);
   return {
-    kind: "1099-b",
-    boxes,
     ...(taxYear !== undefined ? { taxYear } : {}),
     ...(payerName !== undefined ? { payerName } : {}),
     ...(recipientName !== undefined ? { recipientName } : {}),
     ...(payerTin !== undefined ? { payerTin } : {}),
     ...(recipientTin !== undefined ? { recipientTin } : {}),
+  };
+}
+
+/** Parses Form 1099-B text into a typed tax-form record. */
+export function parse1099B(text: string): ParsedTaxForm {
+  const boxes = extractBoxes(text, B_SPECS);
+  const term = termBox(text);
+  if (term !== undefined) boxes.push(term);
+  const lots = resolveLots(parse1099BLots(text), boxes, text);
+  const summary = parse1099BSummary(text);
+  applyLotTotals(boxes, lots, summary);
+  return {
+    kind: "1099-b",
+    boxes,
+    ...(lots.length > 0 ? { lots } : {}),
+    ...(summary !== undefined ? { lotSummary: summary } : {}),
+    ...optionalFormFields(text),
   };
 }

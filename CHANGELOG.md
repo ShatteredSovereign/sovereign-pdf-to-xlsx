@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Check W-2 Box 4 Social Security tax withheld against the statutory annual SS tax cap (TY2025 `$10,918.20`, TY2026 `$11,439.00`) and flag material Box 6 Medicare discrepancies versus 1.45% of Box 5 plus 0.9% Additional Medicare Tax over `$200,000`.
+- Parse every lot on multi-lot Form 1099-B brokerage statements and raise `B1099_LOT_SUMMARY_MISMATCH` when lot proceeds, basis, or gain/loss do not tie to the reported summary to the cent.
+- Reject impossible calendar dates such as `2026-02-31` during CSV/statement/JSON intake, and fail closed in the reconcile gate on invalid dates or `incomplete` reconciliation status without writing a workbook.
+
 ### Added
 - Year-less `MM/DD` bank-statement intake with deterministic December-to-January year inference from the statement period.
 - Posted-balance exclusion of `PENDING`/memo rows, trailing-minus and `DR`/`CR` sign parsing, and deterministic duplicate-transaction diagnostics.

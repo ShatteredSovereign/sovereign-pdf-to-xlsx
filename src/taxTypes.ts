@@ -43,6 +43,44 @@ export interface TaxFormFlag {
   readonly code: string;
   /** Human-readable explanation. */
   readonly message: string;
+  /** Review severity; `error` is high-severity and blocks a clean CPA tie-out. */
+  readonly severity?: "error" | "warning";
+}
+
+/** One brokerage lot extracted from a multi-lot Form 1099-B statement. */
+export interface Tax1099BLot {
+  /** Security description, CUSIP, or ticker when present. */
+  readonly description?: string;
+  /** CUSIP identifier when present. */
+  readonly cusip?: string;
+  /** Ticker symbol when present. */
+  readonly symbol?: string;
+  /** Acquisition date as ISO YYYY-MM-DD when present. */
+  readonly dateAcquired?: string;
+  /** Sale or disposition date as ISO YYYY-MM-DD when present. */
+  readonly dateSold?: string;
+  /** Lot proceeds in integer cents. */
+  readonly proceedsCents?: number;
+  /** Lot cost or other basis in integer cents. */
+  readonly basisCents?: number;
+  /** Wash-sale loss disallowed in integer cents. */
+  readonly washSaleCents?: number;
+  /** Lot gain or loss in integer cents (proceeds - basis + wash sale). */
+  readonly gainLossCents?: number;
+  /** Holding-period term when present. */
+  readonly term?: "short-term" | "long-term";
+  /** True when basis was reported to the IRS (covered); false when noncovered. */
+  readonly covered?: boolean;
+}
+
+/** Reported 1099-B summary totals used for lot-level tie-out. */
+export interface Tax1099BSummary {
+  /** Reported summary proceeds in integer cents. */
+  readonly proceedsCents?: number;
+  /** Reported summary cost basis in integer cents. */
+  readonly basisCents?: number;
+  /** Reported summary gain or loss in integer cents. */
+  readonly gainLossCents?: number;
 }
 
 /** Parsed tax form with masked TINs and typed boxes. */
@@ -63,4 +101,8 @@ export interface ParsedTaxForm {
   readonly boxes: readonly TaxFormBox[];
   /** Completeness and consistency flags. */
   readonly flags?: readonly TaxFormFlag[];
+  /** Every extracted 1099-B lot when the source is a brokerage statement. */
+  readonly lots?: readonly Tax1099BLot[];
+  /** Reported 1099-B summary totals when present. */
+  readonly lotSummary?: Tax1099BSummary;
 }

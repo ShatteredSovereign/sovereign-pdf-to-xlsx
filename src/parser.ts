@@ -6,6 +6,7 @@
 import * as path from "node:path";
 import { FORBIDDEN_KEYS } from "./constants.js";
 import { assertRectangularRows, parseCsvRecords } from "./csvRecords.js";
+import { assertPossibleCalendarDate, typedDateCell } from "./calendarDates.js";
 import { getUnsupportedInputHint, normalizeIsoDate, normalizeMoney } from "./normalizers.js";
 import { joinPageTexts, parseSpecializedPages, specializeEmptyTables } from "./pageIntake.js";
 import type {
@@ -47,10 +48,7 @@ function buildTypedCell(raw: string, role: ColumnRole | null): TableCell {
     return { raw: "", value: null, type: "empty" };
   }
   if (role === "date") {
-    const iso = normalizeIsoDate(trimmed);
-    return iso !== null
-      ? { raw: trimmed, value: iso, type: "date" }
-      : { raw: trimmed, value: trimmed, type: "text" };
+    return typedDateCell(trimmed);
   }
   if (role !== "description") {
     const num = normalizeMoney(trimmed);
@@ -186,6 +184,9 @@ function assertJsonRowShape(row: unknown, tableIndex: number, rowIdx: number): v
   }
   for (const key of ["quantity", "rate", "amount", "debit", "credit", "balance", "confidence"]) {
     assertFiniteNumberField(row[key], `tables[${tableIndex}].rows[${rowIdx}].${key}`);
+  }
+  if (typeof row["date"] === "string") {
+    assertPossibleCalendarDate(row["date"]);
   }
 }
 
