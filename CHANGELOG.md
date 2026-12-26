@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Parse date-less single-line Form 1099-B lots with labeled `Proceeds`/`Basis`/`Cost`/`Wash`/`Gain` fields or positional money columns, defaulting absent wash-sale amounts to `$0` without copying basis into wash, and tying lot totals to the summary to the cent.
+- Flush an in-progress labeled-block 1099-B lot under the previous section's term and covered status before applying the next section header.
 - Check W-2 Box 4 Social Security tax withheld against the statutory annual SS tax cap (TY2025 `$10,918.20`, TY2026 `$11,439.00`) and flag material Box 6 Medicare discrepancies versus 1.45% of Box 5 plus 0.9% Additional Medicare Tax over `$200,000`.
 - Parse every lot on multi-lot Form 1099-B brokerage statements and raise `B1099_LOT_SUMMARY_MISMATCH` when lot proceeds, basis, or gain/loss do not tie to the reported summary to the cent.
 - Reject impossible calendar dates such as `2026-02-31` during CSV/statement/JSON intake, and fail closed in the reconcile gate on invalid dates or `incomplete` reconciliation status without writing a workbook.
