@@ -124,6 +124,14 @@ See [SECURITY.md](SECURITY.md) for the full threat model:
 - [sovereign-legacy-office-extract](https://github.com/ShatteredSovereign/sovereign-legacy-office-extract) : hardened legacy Office, RTF, and ODF extraction
 - [sovereign-accounting](https://github.com/ShatteredSovereign/sovereign-accounting) : local-first double-entry bookkeeping CLI
 
+## Infinite Systems
+
+This repository is the MIT source. Infinite Systems also publishes these pages:
+
+- [Desktop product page](https://infinitesystems.org/products/pdf-to-xlsx): the desktop edition of this harness
+- [Live browser demos](https://infinitesystems.org/demo): interactive sandboxes that run in the browser, no signup required
+- [Pricing](https://infinitesystems.org/pricing): Scale x Module pricing
+
 ## Feedback and Support
 
 - Star on GitHub: https://github.com/ShatteredSovereign/sovereign-pdf-to-xlsx
