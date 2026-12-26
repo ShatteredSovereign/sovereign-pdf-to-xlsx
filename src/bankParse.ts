@@ -3,6 +3,12 @@
  *
  * @packageDocumentation
  */
+import {
+  assertPossibleCalendarDate,
+  assertStatementLineDates,
+  isImpossibleMonthDay,
+  textHasImpossibleDatePrefix,
+} from "./calendarDates.js";
 import { centsToDollars, parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
 import { cellForRole, rowFromAssigned } from "./bankRowBuild.js";
@@ -114,9 +120,12 @@ function descriptionFromLine(line: string, dateRaw: string, tokens: readonly str
 }
 
 function buildBankRow(line: string, state: ParseState): ExtractedRow | null {
+  assertStatementLineDates(line);
   const matched = matchDatePrefix(line);
   if (matched === null) return null;
+  if (isImpossibleMonthDay(matched.month, matched.day)) assertPossibleCalendarDate(matched.raw);
   const iso = resolveBankDate(matched, state.dates);
+  if (iso === null && matched.year !== null) assertPossibleCalendarDate(matched.raw);
   const dateRaw = iso ?? matched.raw;
   const tokens = findMoneyTokens(line);
   if (tokens.length === 0) return null;
@@ -194,7 +203,7 @@ export function looksLikeBankStatementText(text: string): boolean {
   const lower = text.toLowerCase();
   const hasBalance = lower.includes("balance");
   const hasFlow = lower.includes("debit") || lower.includes("credit") || lower.includes("withdrawal") || lower.includes("deposit") || lower.includes("amount");
-  return hasBalance && hasFlow && textHasBankDate(text);
+  return hasBalance && hasFlow && (textHasBankDate(text) || textHasImpossibleDatePrefix(text));
 }
 
 /**

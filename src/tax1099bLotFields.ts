@@ -1,0 +1,191 @@
+/**
+ * Field helpers for multi-lot Form 1099-B extraction.
+ *
+ * @packageDocumentation
+ */
+import { collectDates } from "./bankDateMatch.js";
+import { parseMoneyToCents } from "./moneyCents.js";
+import { findMoneyTokens } from "./moneyTokens.js";
+import { formatIsoDate, normalizeIsoDate } from "./normalizers.js";
+import type { Tax1099BLot } from "./taxTypes.js";
+
+/** Mutable draft of one 1099-B lot while lines are scanned. */
+export interface LotDraft {
+  description?: string;
+  cusip?: string;
+  symbol?: string;
+  dateAcquired?: string;
+  dateSold?: string;
+  proceedsCents?: number;
+  basisCents?: number;
+  washSaleCents?: number;
+  term?: "short-term" | "long-term";
+  covered?: boolean;
+}
+
+/** Running short-term/long-term and covered/noncovered section context. */
+export interface SectionState {
+  term?: "short-term" | "long-term";
+  covered?: boolean;
+}
+
+/** True when a line contains a case-insensitive needle. */
+export function lineHas(line: string, needle: string): boolean {
+  return line.toLowerCase().includes(needle);
+}
+
+/** True when a line reports a statement total or summary. */
+export function isSummaryLine(line: string): boolean {
+  const lower = line.toLowerCase();
+  return lower.includes("total") || lower.includes("summary");
+}
+
+/** True when a line starts a labeled 1099-B lot block. */
+export function isLotStart(line: string): boolean {
+  if (isSummaryLine(line)) return false;
+  return lineHas(line, "description of property") || lineHas(line, "box 1a") || lineHas(line, "lot ");
+}
+
+function isoFromMatched(raw: string, year: number | null, month: number, day: number): string | undefined {
+  if (year !== null) return formatIsoDate(year, month, day) ?? undefined;
+  return normalizeIsoDate(raw) ?? undefined;
+}
+
+/** Collects ISO dates found on a statement line. */
+export function datesOnLine(line: string): string[] {
+  return collectDates(line)
+    .map((d) => isoFromMatched(d.raw, d.year, d.month, d.day))
+    .filter((d): d is string => d !== undefined);
+}
+
+/** Reads the last money token on a line as integer cents. */
+export function lastMoneyCents(line: string): number | undefined {
+  const tokens = findMoneyTokens(line);
+  const last = tokens[tokens.length - 1];
+  if (last === undefined) return undefined;
+  return parseMoneyToCents(last) ?? undefined;
+}
+
+/** Returns text after the first matching label needle. */
+export function textAfterNeedles(line: string, needles: readonly string[]): string | undefined {
+  const lower = line.toLowerCase();
+  for (const needle of needles) {
+    const idx = lower.indexOf(needle);
+    if (idx === -1) continue;
+    const value = line.slice(idx + needle.length).replace(/^[:\s]+/, "").trim();
+    if (value !== "") return value;
+  }
+  return undefined;
+}
+
+function readCusip(text: string): string | undefined {
+  const lower = text.toLowerCase();
+  const idx = lower.indexOf("cusip");
+  if (idx === -1) return undefined;
+  const token = text.slice(idx + 5).replace(/^[:\s]+/, "").trim().split(/\s+/)[0];
+  return token !== undefined && token.length === 9 ? token.toUpperCase() : undefined;
+}
+
+function readSymbol(text: string): string | undefined {
+  const labeled = textAfterNeedles(text, ["symbol", "ticker"]);
+  if (labeled !== undefined) return labeled.split(/\s+/)[0]?.toUpperCase();
+  return undefined;
+}
+
+function applyTerm(line: string, state: SectionState): void {
+  const lower = line.toLowerCase();
+  if (lower.includes("short-term") || lower.includes("short term")) state.term = "short-term";
+  if (lower.includes("long-term") || lower.includes("long term")) state.term = "long-term";
+}
+
+function applyCovered(line: string, state: SectionState): void {
+  const lower = line.toLowerCase();
+  if (lower.includes("noncovered") || lower.includes("non-covered") || lower.includes("basis is not reported")) {
+    state.covered = false;
+    return;
+  }
+  if (lower.includes("covered") || lower.includes("basis is reported")) state.covered = true;
+}
+
+/** Updates holding-period and covered/noncovered context from a section header. */
+export function applyTermCovered(line: string, state: SectionState): void {
+  applyTerm(line, state);
+  applyCovered(line, state);
+}
+
+function assignWashOrBasis(draft: LotDraft, line: string, cents: number): boolean {
+  if (lineHas(line, "wash sale") || lineHas(line, "box 1g")) {
+    draft.washSaleCents = cents;
+    return true;
+  }
+  if (lineHas(line, "cost or other basis") || lineHas(line, "cost basis") || lineHas(line, "box 1e")) {
+    draft.basisCents = cents;
+    return true;
+  }
+  return false;
+}
+
+function applyLotMoney(draft: LotDraft, line: string): void {
+  const cents = lastMoneyCents(line);
+  if (cents === undefined) return;
+  if (assignWashOrBasis(draft, line, cents)) return;
+  if ((lineHas(line, "proceeds") || lineHas(line, "box 1d")) && !isSummaryLine(line)) {
+    draft.proceedsCents = cents;
+  }
+}
+
+function assignLotDate(draft: LotDraft, line: string, needles: readonly string[], key: "dateAcquired" | "dateSold"): void {
+  const raw = textAfterNeedles(line, needles);
+  if (raw === undefined) return;
+  const iso = normalizeIsoDate(raw) ?? datesOnLine(raw)[0];
+  if (iso !== undefined) draft[key] = iso;
+}
+
+/** Copies CUSIP and ticker identifiers from a lot line. */
+export function assignLotIds(draft: LotDraft, line: string): void {
+  const cusip = readCusip(line);
+  if (cusip !== undefined) draft.cusip = cusip;
+  const symbol = readSymbol(line);
+  if (symbol !== undefined) draft.symbol = symbol;
+}
+
+/** Applies labeled 1099-B fields from one statement line onto a lot draft. */
+export function applyLotLabel(draft: LotDraft, line: string): void {
+  const desc = textAfterNeedles(line, ["description of property", "box 1a"]);
+  if (desc !== undefined) draft.description = desc;
+  assignLotDate(draft, line, ["date acquired", "box 1b"], "dateAcquired");
+  assignLotDate(draft, line, ["date sold", "box 1c"], "dateSold");
+  applyLotMoney(draft, line);
+  assignLotIds(draft, line);
+}
+
+function assignDefined<K extends keyof Tax1099BLot>(
+  target: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] },
+  key: K,
+  value: Tax1099BLot[K] | undefined,
+): void {
+  if (value !== undefined) target[key] = value;
+}
+
+function draftIsEmpty(draft: LotDraft): boolean {
+  return draft.proceedsCents === undefined && draft.basisCents === undefined && draft.description === undefined;
+}
+
+/** Finalizes a lot draft, computing gain/loss and inheriting section context. */
+export function finishLot(draft: LotDraft, state: SectionState): Tax1099BLot | undefined {
+  if (draftIsEmpty(draft)) return undefined;
+  const lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] } = {
+    gainLossCents: (draft.proceedsCents ?? 0) - (draft.basisCents ?? 0) + (draft.washSaleCents ?? 0),
+  };
+  assignDefined(lot, "description", draft.description);
+  assignDefined(lot, "cusip", draft.cusip);
+  assignDefined(lot, "symbol", draft.symbol);
+  assignDefined(lot, "dateAcquired", draft.dateAcquired);
+  assignDefined(lot, "dateSold", draft.dateSold);
+  assignDefined(lot, "proceedsCents", draft.proceedsCents);
+  assignDefined(lot, "basisCents", draft.basisCents);
+  assignDefined(lot, "washSaleCents", draft.washSaleCents);
+  assignDefined(lot, "term", draft.term ?? state.term);
+  assignDefined(lot, "covered", draft.covered ?? state.covered);
+  return lot;
+}

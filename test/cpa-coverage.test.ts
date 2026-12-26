@@ -206,9 +206,14 @@ describe("CPA coverage for cents, statements, and tax forms", () => {
       "Date Description Debit Credit Balance",
       "2026-12-01 Both 1.00 2.00 101.00",
       "continued",
-      "13/40/2026 BadDate 1.00 100.00",
+      "2026-12-02 Next 1.00 0.00 100.00",
     ].join("\n"), "three.txt");
     expect(threeCol?.tables[0]?.rows.length).toBeGreaterThan(0);
+    expect(() => parseBankStatementText([
+      "Date Description Debit Credit Balance",
+      "2026-12-01 Both 1.00 2.00 101.00",
+      "13/40/2026 BadDate 1.00 100.00",
+    ].join("\n"), "baddate.txt")).toThrow(/INVALID_CALENDAR_DATE/);
 
     const noPrior = parseBankStatementText([
       "Date Description Debit Credit Balance",

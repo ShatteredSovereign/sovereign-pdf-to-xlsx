@@ -199,7 +199,11 @@ export async function convertFileInAirgap(
     assertDocumentHasRows(parsed);
   }
   const result = await runPipeline(parsed, options);
-  assertReconciliationAllowsEmit(result.reconciliation, options.allowReconciliationMismatch === true);
+  assertReconciliationAllowsEmit(
+    result.reconciliation,
+    options.allowReconciliationMismatch === true,
+    result.document,
+  );
 
   const outFileName = options.outputFileName ?? defaultOutputName(baseName);
   const outCheck = await resolveContainedPath(options.airgap.outputDir, outFileName, "write");

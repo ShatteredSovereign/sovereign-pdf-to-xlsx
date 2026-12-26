@@ -11,6 +11,7 @@ import type { ExtractedDocument, ExtractedRow, ExtractedTable } from "./types.js
 import type { BankReconciliation, DuplicateTransaction, PeriodTieOut, RunningBalanceCheck } from "./bankTypes.js";
 
 export {
+  RECONCILIATION_INCOMPLETE,
   RECONCILIATION_MISMATCH,
   applyReconciliationGate,
   assertReconciliationAllowsEmit,

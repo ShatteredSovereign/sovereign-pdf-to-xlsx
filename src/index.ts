@@ -105,7 +105,17 @@ export { prepareFinancialDocument } from "./documentPrep.js";
 export { parseTaxForm, taxFormToDocument } from "./taxForms.js";
 export { detectTaxFormKind } from "./taxDetect.js";
 export { isValidEin, isValidSsn, maskEinValue, maskSsnValue } from "./tinMask.js";
-export type { MaskedTin, ParsedTaxForm, TaxFormBox, TaxFormFlag, TaxFormKind } from "./taxTypes.js";
+export type {
+  MaskedTin,
+  ParsedTaxForm,
+  Tax1099BLot,
+  Tax1099BSummary,
+  TaxFormBox,
+  TaxFormFlag,
+  TaxFormKind,
+} from "./taxTypes.js";
+export { INVALID_CALENDAR_DATE } from "./calendarDates.js";
+export { RECONCILIATION_INCOMPLETE } from "./reconcileGate.js";
 export { checkUpdate, isNewerVersion } from "./checkUpdate.js";
 export type { CheckUpdateOptions } from "./checkUpdate.js";
 export { buildFeedbackUrl, NEW_ISSUE_URL, redactText } from "./feedback.js";
