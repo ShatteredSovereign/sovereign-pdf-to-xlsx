@@ -11,6 +11,12 @@ function isDigitChar(ch: string | undefined): boolean {
   return ch !== undefined && ch >= "0" && ch <= "9";
 }
 
+function isLetterChar(ch: string | undefined): boolean {
+  if (ch === undefined) return false;
+  const lower = ch.toLowerCase();
+  return lower >= "a" && lower <= "z";
+}
+
 function readPlainDigits(text: string, start: number): number {
   let i = start;
   while (isDigitChar(text[i])) i += 1;
@@ -50,12 +56,33 @@ function readMoneyPrefix(text: string, start: number): number {
   return i;
 }
 
+function skipSpaces(text: string, start: number): number {
+  let i = start;
+  while (text[i] === " " || text[i] === "\t") i += 1;
+  return i;
+}
+
+function consumeDrCr(text: string, start: number): number | null {
+  const i = skipSpaces(text, start);
+  const a = text[i]?.toUpperCase();
+  const b = text[i + 1]?.toUpperCase();
+  if ((a !== "D" || b !== "R") && (a !== "C" || b !== "R")) return null;
+  if (isLetterChar(text[i + 2])) return null;
+  return i + 2;
+}
+
+function consumeMoneySuffix(text: string, end: number): number {
+  if (text[end] === "-") return end + 1;
+  return consumeDrCr(text, end) ?? end;
+}
+
 function centsEnd(text: string, intEnd: number): number | null {
   if (text[intEnd] !== "." || !isDigitChar(text[intEnd + 1]) || !isDigitChar(text[intEnd + 2])) {
     return null;
   }
   const afterCents = intEnd + 3;
-  return text[afterCents] === ")" ? afterCents + 1 : afterCents;
+  const closed = text[afterCents] === ")" ? afterCents + 1 : afterCents;
+  return consumeMoneySuffix(text, closed);
 }
 
 function matchMoneyAt(text: string, start: number): number | null {

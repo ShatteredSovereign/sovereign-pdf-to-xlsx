@@ -40,6 +40,18 @@ export interface PeriodTieOut {
   readonly balanced: boolean;
 }
 
+/** One deterministic duplicate posted-transaction group. */
+export interface DuplicateTransaction {
+  /** Normalized ISO date shared by the duplicate rows. */
+  readonly date: string;
+  /** Signed posted amount in integer cents. */
+  readonly amountCents: number;
+  /** Normalized description or reference text. */
+  readonly description: string;
+  /** 0-based row indexes that share the duplicate key. */
+  readonly rowIndexes: readonly number[];
+}
+
 /** Structured bank-statement reconciliation diagnostics. */
 export interface BankReconciliation {
   /** True when period tie-out and every running-balance row match. */
@@ -58,4 +70,8 @@ export interface BankReconciliation {
   readonly rowChecks: readonly RunningBalanceCheck[];
   /** Table identifier that was reconciled. */
   readonly tableId?: string;
+  /** Duplicate posted transactions sharing date, amount, and description. */
+  readonly duplicates?: readonly DuplicateTransaction[];
+  /** Non-fatal reconciliation diagnostics (pending exclusions, duplicates). */
+  readonly warnings?: readonly string[];
 }

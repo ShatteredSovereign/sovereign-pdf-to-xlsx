@@ -5,7 +5,8 @@
  */
 import * as path from "node:path";
 import { assertSupportedTableBytes } from "./csvRecords.js";
-import { getUnsupportedInputHint, parseCsvTables, parseJsonDocument } from "./parser.js";
+import { getUnsupportedInputHint, parseJsonDocument } from "./parser.js";
+import { parseTableOrStatement } from "./textIntake.js";
 import type { ExtractedDocument, PipelineOptions } from "./types.js";
 
 function parseBuiltInTableBytes(rawBytes: Uint8Array, fileName: string, ext: string): ExtractedDocument {
@@ -15,7 +16,7 @@ function parseBuiltInTableBytes(rawBytes: Uint8Array, fileName: string, ext: str
   assertSupportedTableBytes(rawBytes, fileName);
   const text = new TextDecoder("utf-8").decode(rawBytes);
   if (ext === ".json") return parseJsonDocument(text, fileName);
-  return parseCsvTables(text, fileName, ext === ".tsv" ? "\t" : ",");
+  return parseTableOrStatement(text, fileName, ext === ".tsv" ? "\t" : ",");
 }
 
 /** Parses file bytes with an optional extractor adapter, else built-in tables. */

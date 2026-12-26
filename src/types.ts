@@ -75,6 +75,8 @@ export interface ExtractedRow {
   readonly credit?: number;
   /** Running balance after this row when present. */
   readonly balance?: number;
+  /** True when the row is a PENDING or memo item excluded from posted tie-out. */
+  readonly pending?: boolean;
 }
 
 /** Financial document classification. */
@@ -411,6 +413,8 @@ export interface PipelineOptions {
   readonly now?: () => Date;
   /** Optional fetch implementation override for testing. */
   readonly fetchImpl?: typeof fetch;
+  /** When true, emit the workbook even if posted ending-balance tie-out fails. */
+  readonly allowReconciliationMismatch?: boolean;
 }
 
 /** Complete result returned by runPipeline or convertFileInAirgap. */

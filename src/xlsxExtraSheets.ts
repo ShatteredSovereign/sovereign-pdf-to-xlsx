@@ -79,12 +79,17 @@ export function buildReconciliationSheet(rec: BankReconciliation): string {
     kvNum(4, "Discrepancy Cents", rec.discrepancyCents),
     kvText(5, "Offending Row", rec.offendingRowIndex !== undefined ? String(rec.offendingRowIndex) : ""),
     kvText(6, "Offending Page", rec.offendingPage !== undefined ? String(rec.offendingPage) : ""),
-    ...periodRows(rec, 8),
+    kvText(7, "Warnings", (rec.warnings ?? []).join(" | ")),
+    ...periodRows(rec, 9),
   ];
-  const checkHeader = 14;
+  const checkHeader = 15;
   rows.push(`<row r="${checkHeader}">${["Row", "Page", "Expected Cents", "Stated Cents", "Match"].map((h, i) => textCell(`${String.fromCharCode(ASCII_UPPER_A + i)}${checkHeader}`, h, STYLE_HEADER)).join("")}</row>`);
   rows.push(...rowCheckXml(rec, checkHeader + 1));
   return wrapWorksheetXml(rows, 5);
+}
+
+function taxFlagText(form: ParsedTaxForm): string {
+  return (form.flags ?? []).map((f) => f.code).join(",");
 }
 
 function taxMetaRows(form: ParsedTaxForm): string[] {
@@ -95,13 +100,14 @@ function taxMetaRows(form: ParsedTaxForm): string[] {
     kvText(5, "Recipient Name", form.recipientName ?? ""),
     kvText(6, "Payer TIN", form.payerTin?.masked ?? ""),
     kvText(7, "Recipient TIN", form.recipientTin?.masked ?? ""),
+    kvText(8, "Flags", taxFlagText(form)),
   ];
 }
 
 /** Builds the Tax Form worksheet XML with formula-safe text cells. */
 export function buildTaxFormSheet(form: ParsedTaxForm): string {
   const rows: string[] = [headerRow(["Field", "Value"]), ...taxMetaRows(form)];
-  const boxHeader = 9;
+  const boxHeader = 10;
   rows.push(`<row r="${boxHeader}">${["Box", "Label", "Amount Cents", "Text"].map((h, i) => textCell(`${String.fromCharCode(ASCII_UPPER_A + i)}${boxHeader}`, h, STYLE_HEADER)).join("")}</row>`);
   form.boxes.forEach((box, idx) => {
     const r = boxHeader + 1 + idx;

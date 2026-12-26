@@ -11,6 +11,7 @@ export type TaxFormKind =
   | "1099-misc"
   | "1099-int"
   | "1099-div"
+  | "1099-b"
   | "k1-1065"
   | "k1-1120s";
 
@@ -36,6 +37,14 @@ export interface MaskedTin {
   readonly valid: boolean;
 }
 
+/** Deterministic tax-form review flag. */
+export interface TaxFormFlag {
+  /** Stable machine-readable flag code. */
+  readonly code: string;
+  /** Human-readable explanation. */
+  readonly message: string;
+}
+
 /** Parsed tax form with masked TINs and typed boxes. */
 export interface ParsedTaxForm {
   /** Detected form kind. */
@@ -52,4 +61,6 @@ export interface ParsedTaxForm {
   readonly recipientTin?: MaskedTin;
   /** Ordered extracted boxes. */
   readonly boxes: readonly TaxFormBox[];
+  /** Completeness and consistency flags. */
+  readonly flags?: readonly TaxFormFlag[];
 }

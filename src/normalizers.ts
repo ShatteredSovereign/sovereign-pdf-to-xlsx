@@ -5,17 +5,19 @@
  */
 import * as path from "node:path";
 import { GENERIC_INTAKE_HINT, SIBLING_HINTS } from "./constants.js";
+import { centsToDollars, parseMoneyToCents } from "./moneyCents.js";
 
-const MONEY_PRECISION_SCALE = 10_000;
 const MIN_VALID_YEAR = 1900;
 const MAX_VALID_YEAR = 2100;
 const MIN_VALID_MONTH = 1;
 const MAX_VALID_MONTH = 12;
 const MIN_VALID_DAY = 1;
-const MAX_VALID_DAY = 31;
 const TWO_DIGIT_YEAR_LIMIT = 100;
 const MILLENNIUM_BASE_YEAR = 2000;
 const PAD_WIDTH_TWO = 2;
+const DAYS_IN_MONTH: readonly number[] = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const LEAP_DAY = 29;
+const GREGORIAN_CENTURY = 400;
 
 const MONTH_MAP: ReadonlyMap<string, string> = new Map([
   ["jan", "01"], ["feb", "02"], ["mar", "03"], ["apr", "04"],
@@ -39,40 +41,40 @@ function isEmptyMoneyToken(trimmed: string): boolean {
 }
 
 /**
- * Parses accounting currency strings (e.g., "$1,234.56", "(450.00)", "-45.10")
- * into finite numbers rounded to 4 decimal places, or null when not numeric.
+ * Parses accounting currency strings (e.g., "$1,234.56", "(450.00)", "125.50-")
+ * into exact integer-cent dollar amounts, or null when not numeric.
  */
 export function normalizeMoney(raw: string): number | null {
   const trimmed = raw.trim();
   if (isEmptyMoneyToken(trimmed)) {
     return null;
   }
-  const isParenNeg = trimmed.startsWith("(") && trimmed.endsWith(")");
-  const core = isParenNeg ? trimmed.slice(1, -1) : trimmed;
-  const stripped = core.replace(/[$€£¥,\s]/g, "");
-  if (!/^[+-]?\d+(?:\.\d+)?$/.test(stripped)) {
-    return null;
-  }
-  const num = Number(stripped);
-  if (!Number.isFinite(num)) {
-    return null;
-  }
-  const signed = isParenNeg ? -Math.abs(num) : num;
-  return Math.round(signed * MONEY_PRECISION_SCALE) / MONEY_PRECISION_SCALE;
+  const cents = parseMoneyToCents(trimmed);
+  return cents === null ? null : centsToDollars(cents);
 }
 
 function pad2(n: number): string {
   return String(n).padStart(PAD_WIDTH_TWO, "0");
 }
 
-function isValidYmd(y: number, m: number, d: number): boolean {
+function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % GREGORIAN_CENTURY === 0);
+}
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2 && isLeapYear(year)) return LEAP_DAY;
+  return DAYS_IN_MONTH[month] ?? 0;
+}
+
+/** True when year/month/day form a real Gregorian calendar date. */
+export function isValidYmd(y: number, m: number, d: number): boolean {
   return (
     y >= MIN_VALID_YEAR &&
     y <= MAX_VALID_YEAR &&
     m >= MIN_VALID_MONTH &&
     m <= MAX_VALID_MONTH &&
     d >= MIN_VALID_DAY &&
-    d <= MAX_VALID_DAY
+    d <= daysInMonth(y, m)
   );
 }
 
@@ -116,4 +118,9 @@ export function normalizeIsoDate(raw: string): string | null {
     return isValidYmd(y, m, d) ? trimmed : null;
   }
   return parseSlashDate(trimmed) ?? parseNamedMonthDate(trimmed);
+}
+
+/** Formats a validated Y-M-D triple as YYYY-MM-DD. */
+export function formatIsoDate(year: number, month: number, day: number): string | null {
+  return isValidYmd(year, month, day) ? `${year}-${pad2(month)}-${pad2(day)}` : null;
 }

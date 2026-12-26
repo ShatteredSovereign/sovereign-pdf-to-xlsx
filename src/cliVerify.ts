@@ -8,7 +8,9 @@ import * as path from "node:path";
 import { reconcileBankStatement } from "./bankReconcile.js";
 import { assertSupportedTableBytes } from "./csvRecords.js";
 import { prepareFinancialDocument } from "./documentPrep.js";
-import { getUnsupportedInputHint, parseCsvTables, parseJsonDocument } from "./parser.js";
+import { getUnsupportedInputHint, parseJsonDocument } from "./parser.js";
+import { parseTableOrStatement } from "./textIntake.js";
+import { applyReconciliationGate, assertReconciliationAllowsEmit } from "./reconcileGate.js";
 import { sanitizeUntrustedDocument } from "./sanitizer.js";
 import { verifyDocumentMath } from "./verifier.js";
 import type { CliIo, CliResult, DocumentSanitizeResult, ExtractedDocument, MathVerificationResult, PipelineResult } from "./types.js";
@@ -22,7 +24,7 @@ async function loadDocumentForVerify(filePath: string): Promise<ExtractedDocumen
   const bytes = new Uint8Array(await fs.readFile(filePath));
   assertSupportedTableBytes(bytes, filePath);
   const text = new TextDecoder("utf-8").decode(bytes);
-  return ext === ".json" ? parseJsonDocument(text, base) : parseCsvTables(text, base, ext === ".tsv" ? "\t" : ",");
+  return ext === ".json" ? parseJsonDocument(text, base) : parseTableOrStatement(text, base, ext === ".tsv" ? "\t" : ",");
 }
 
 interface VerifyOutputData {
@@ -59,28 +61,35 @@ function resolveStrictExit(strict: boolean, quarantined: boolean, passed: boolea
   return strict && (quarantined || !passed) ? 1 : 0;
 }
 
+/** Options for the CLI verify command. */
+export interface VerifyFileOptions {
+  readonly asJson: boolean;
+  readonly strict: boolean;
+  readonly allowReconciliationMismatch: boolean;
+}
+
 /** Runs sanitize -> prepare -> verify -> reconcile for the CLI `verify` command. */
 export async function runVerifyFile(
   filePath: string,
-  asJson: boolean,
-  strict: boolean,
   io: CliIo,
+  options: VerifyFileOptions,
 ): Promise<CliResult> {
   try {
     const doc = await loadDocumentForVerify(filePath);
     const sanitizer = sanitizeUntrustedDocument(doc);
     const prepared = prepareFinancialDocument(sanitizer.document);
-    const verification = verifyDocumentMath(prepared.document);
     const reconciliation = reconcileBankStatement(prepared.document);
+    const verification = applyReconciliationGate(verifyDocumentMath(prepared.document), reconciliation);
+    assertReconciliationAllowsEmit(reconciliation, options.allowReconciliationMismatch);
     printVerifyOutput({
       sourceName: doc.sourceName,
       sanitizer,
       verification,
-      asJson,
+      asJson: options.asJson,
       reconciliation,
       taxForm: prepared.taxForm,
     }, io);
-    return { exitCode: resolveStrictExit(strict, sanitizer.quarantined, verification.passed) };
+    return { exitCode: resolveStrictExit(options.strict, sanitizer.quarantined, verification.passed) };
   } catch (err) {
     io.stderr(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
     return { exitCode: 1 };

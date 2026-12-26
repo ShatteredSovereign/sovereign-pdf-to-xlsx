@@ -53,6 +53,9 @@ sovereign-pdf-to-xlsx convert statement.csv \
   --local-only \
   --strict
 
+# Posted ending-balance tie-out fails closed unless this override is set
+# sovereign-pdf-to-xlsx convert statement.csv --intake-dir ./intake --output-dir ./staging --allow-reconciliation-mismatch
+
 # Verify extracted tables (CSV, TSV, or sovereign-pdf-extract JSON) without writing .xlsx
 sovereign-pdf-to-xlsx verify ./intake/statement.json --strict --json
 

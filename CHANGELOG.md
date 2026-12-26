@@ -8,11 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Year-less `MM/DD` bank-statement intake with deterministic December-to-January year inference from the statement period.
+- Posted-balance exclusion of `PENDING`/memo rows, trailing-minus and `DR`/`CR` sign parsing, and deterministic duplicate-transaction diagnostics.
+- W-2 Social Security wage-base cap flag, W-2 Box 12 letter codes, 1099-DIV qualified-dividend overflow flag, Form 1099-B parsing, full Schedule K-1 boxes 1–20, and preservation of already-masked TINs.
+- Fail-closed `RECONCILIATION_MISMATCH` gate that refuses to write a workbook unless `--allow-reconciliation-mismatch` is set.
+
+### Fixed
+- Parse `125.50-`, `125.50 DR`, and `125.50 CR` with exact integer-cent arithmetic, and reject impossible calendar dates such as `2026-02-31`.
 - Multi-page bank-statement stitching across repeated headers/footers, with exact integer-cent running-balance continuity and period tie-out (`opening + credits - debits === closing`).
 - Structured reconciliation diagnostics in JSON output and a dedicated `Reconciliation` worksheet, including discrepancy cents and the offending row/page index.
 - Deterministic zero-LLM parsers for W-2 (boxes 1–20), 1099-NEC/MISC/INT/DIV, and Schedule K-1 (1065 and 1120-S), with masked/validated TINs and formula-safe `.xlsx` export.
-
-### Fixed
 - Replace polynomial bank-statement and tax-form money/balance regexes with linear-time scanners so CodeQL ReDoS alerts stay at zero.
 - Fail closed on unknown CLI flags and missing flag values for `convert`, `verify`, and `feedback` (FM-001).
 - Parse RFC 4180 quoted newlines, reject unclosed quotes and ragged/truncated CSV/TSV rows, and reject empty table inputs (FM-007).

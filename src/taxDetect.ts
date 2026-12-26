@@ -12,6 +12,7 @@ const KIND_RULES: readonly (readonly [TaxFormKind, readonly string[]])[] = [
   ["1099-misc", ["form 1099-misc", "1099-misc"]],
   ["1099-int", ["form 1099-int", "1099-int"]],
   ["1099-div", ["form 1099-div", "1099-div"]],
+  ["1099-b", ["form 1099-b", "1099-b"]],
   ["w2", ["form w-2", "wage and tax statement", "w-2 wage"]],
 ];
 

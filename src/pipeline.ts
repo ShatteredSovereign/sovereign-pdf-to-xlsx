@@ -14,7 +14,11 @@ import {
 } from "./airgap.js";
 import { DEFAULT_MAX_INPUT_BYTES } from "./constants.js";
 import { escalateFlaggedRows } from "./escalation.js";
-import { reconcileBankStatement } from "./bankReconcile.js";
+import {
+  applyReconciliationGate,
+  assertReconciliationAllowsEmit,
+  reconcileBankStatement,
+} from "./bankReconcile.js";
 import { prepareFinancialDocument } from "./documentPrep.js";
 import { sanitizeUntrustedDocument } from "./sanitizer.js";
 import { parseFileBytes } from "./tableIntake.js";
@@ -75,6 +79,7 @@ export async function runPipeline(
   const initialVerification = verifyDocumentMath(prepared.document, buildVerifyOpts(options));
   const esc = await maybeEscalate(prepared.document, initialVerification, sanitizer.quarantined, options);
   const reconciliation = reconcileBankStatement(esc.document);
+  const gatedVerification = applyReconciliationGate(esc.verification, reconciliation);
 
   const prelimAudit: AuditTrail = {
     inputSha256,
@@ -84,11 +89,11 @@ export async function runPipeline(
     quarantined: sanitizer.quarantined,
     findingCount: sanitizer.findings.length,
     airgapSummary: summarizeAirgapPolicy(options.airgap),
-    fidelityScore: esc.verification.fidelityScore,
+    fidelityScore: gatedVerification.fidelityScore,
     escalations: esc.attempts,
     createdAt,
   };
-  const workbook = emitXlsxWorkbook(esc.document, esc.verification, prelimAudit, {
+  const workbook = emitXlsxWorkbook(esc.document, gatedVerification, prelimAudit, {
     reconciliation,
     taxForm: prepared.taxForm,
   });
@@ -97,7 +102,7 @@ export async function runPipeline(
   return {
     document: esc.document,
     sanitizer,
-    verification: esc.verification,
+    verification: gatedVerification,
     escalations: esc.attempts,
     workbook,
     audit,
@@ -194,6 +199,7 @@ export async function convertFileInAirgap(
     assertDocumentHasRows(parsed);
   }
   const result = await runPipeline(parsed, options);
+  assertReconciliationAllowsEmit(result.reconciliation, options.allowReconciliationMismatch === true);
 
   const outFileName = options.outputFileName ?? defaultOutputName(baseName);
   const outCheck = await resolveContainedPath(options.airgap.outputDir, outFileName, "write");

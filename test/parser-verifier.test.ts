@@ -18,6 +18,9 @@ describe("parser and normalizers", () => {
     expect(normalizeMoney("-")).toBeNull();
     expect(normalizeMoney("")).toBeNull();
     expect(normalizeMoney("not-money")).toBeNull();
+    expect(normalizeMoney("125.50-")).toBe(-125.5);
+    expect(normalizeMoney("125.50 DR")).toBe(-125.5);
+    expect(normalizeMoney("125.50 CR")).toBe(125.5);
   });
 
   it("normalizes dates into ISO YYYY-MM-DD", () => {
@@ -26,6 +29,10 @@ describe("parser and normalizers", () => {
     expect(normalizeIsoDate("1/5/26")).toBe("2026-01-05");
     expect(normalizeIsoDate("Dec 24, 2026")).toBe("2026-12-24");
     expect(normalizeIsoDate("2026-99-99")).toBeNull();
+    expect(normalizeIsoDate("2026-02-31")).toBeNull();
+    expect(normalizeIsoDate("2026-04-31")).toBeNull();
+    expect(normalizeIsoDate("2025-02-29")).toBeNull();
+    expect(normalizeIsoDate("2024-02-29")).toBe("2024-02-29");
     expect(normalizeIsoDate("13/45/2026")).toBeNull();
     expect(normalizeIsoDate("Foo 12, 2026")).toBeNull();
     expect(normalizeIsoDate("invalid")).toBeNull();

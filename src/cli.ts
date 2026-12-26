@@ -62,8 +62,8 @@ function parseArgs(argv: readonly string[]): ParsedFlags {
   return st.error === undefined ? st : { ...st, error: st.error };
 }
 
-const CONVERT_FLAGS: ReadonlySet<string> = new Set(["--intake-dir", "--output-dir", "--out", "--local-only", "--strict", "--json", "--help", "-h"]);
-const VERIFY_FLAGS: ReadonlySet<string> = new Set(["--strict", "--json", "--help", "-h"]);
+const CONVERT_FLAGS: ReadonlySet<string> = new Set(["--intake-dir", "--output-dir", "--out", "--local-only", "--strict", "--json", "--allow-reconciliation-mismatch", "--help", "-h"]);
+const VERIFY_FLAGS: ReadonlySet<string> = new Set(["--strict", "--json", "--allow-reconciliation-mismatch", "--help", "-h"]);
 const FEEDBACK_FLAGS: ReadonlySet<string> = new Set(["--bug", "--feature", "--title", "--summary", "--logs", "--json", "--help", "-h"]);
 
 function unknownFlagError(flags: ParsedFlags, allowed: ReadonlySet<string>, command: string): string | undefined {
@@ -107,8 +107,8 @@ function formatHelp(io: CliIo): string {
     "Deterministic financial table harness: sanitize -> verify -> escalate -> emit .xlsx",
     "",
     "Usage:",
-    `  ${PACKAGE_NAME} convert <file> --intake-dir <dir> --output-dir <dir> [--out <name.xlsx>] [--local-only] [--strict] [--json]`,
-    `  ${PACKAGE_NAME} verify <file> [--strict] [--json]`,
+    `  ${PACKAGE_NAME} convert <file> --intake-dir <dir> --output-dir <dir> [--out <name.xlsx>] [--local-only] [--strict] [--json] [--allow-reconciliation-mismatch]`,
+    `  ${PACKAGE_NAME} verify <file> [--strict] [--json] [--allow-reconciliation-mismatch]`,
     `  ${PACKAGE_NAME} check-update [--apply] [--dry-run] [--json]`,
     `  ${PACKAGE_NAME} update [--dry-run] [--json]`,
     `  ${PACKAGE_NAME} feedback [--bug | --feature] [--title <text>] [--summary <text>] [--logs <text>] [--json]`,
@@ -118,6 +118,7 @@ function formatHelp(io: CliIo): string {
     "  --version, -v    Show version",
     "  --json           Output machine-readable JSON",
     "  --strict         Exit non-zero if quarantined or any math error flag exists",
+    "  --allow-reconciliation-mismatch  Emit/verify even when posted ending balance does not tie out",
   ];
   if (io.isTty && !io.isCi) {
     lines.push(
@@ -154,6 +155,19 @@ function resolveStrictExit(flags: ParsedFlags, quarantined: boolean, passed: boo
   return strict && (quarantined || !passed) ? 1 : 0;
 }
 
+function convertOptions(
+  flags: ParsedFlags,
+  intakeDir: string,
+  outputDir: string,
+  outName: string | undefined,
+): { airgap: { intakeDir: string; outputDir: string; localOnly: boolean }; outputFileName?: string; allowReconciliationMismatch?: boolean } {
+  return {
+    airgap: { intakeDir, outputDir, localOnly: flags.booleans.has("--local-only") },
+    ...(outName !== undefined ? { outputFileName: outName } : {}),
+    ...(flags.booleans.has("--allow-reconciliation-mismatch") ? { allowReconciliationMismatch: true } : {}),
+  };
+}
+
 async function handleConvert(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
   const rejected = rejectInvalidFlags(flags, CONVERT_FLAGS, "convert", io);
   if (rejected !== undefined) {
@@ -168,10 +182,7 @@ async function handleConvert(flags: ParsedFlags, io: CliIo): Promise<CliResult> 
   }
   const outName = flags.values.get("--out");
   try {
-    const result = await convertFileInAirgap(inputFile, {
-      airgap: { intakeDir, outputDir, localOnly: flags.booleans.has("--local-only") },
-      ...(outName !== undefined ? { outputFileName: outName } : {}),
-    });
+    const result = await convertFileInAirgap(inputFile, convertOptions(flags, intakeDir, outputDir, outName));
     printConvertOutput(result, flags.booleans.has("--json"), io);
     return { exitCode: resolveStrictExit(flags, result.sanitizer.quarantined, result.verification.passed) };
   } catch (err) {
@@ -190,7 +201,11 @@ async function handleVerify(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
     io.stderr("Usage: sovereign-pdf-to-xlsx verify <file> [--strict] [--json]\n");
     return { exitCode: 2 };
   }
-  return runVerifyFile(filePath, flags.booleans.has("--json"), flags.booleans.has("--strict"), io);
+  return runVerifyFile(filePath, io, {
+    asJson: flags.booleans.has("--json"),
+    strict: flags.booleans.has("--strict"),
+    allowReconciliationMismatch: flags.booleans.has("--allow-reconciliation-mismatch"),
+  });
 }
 
 function handleFeedback(flags: ParsedFlags, io: CliIo): CliResult {
