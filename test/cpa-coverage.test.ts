@@ -18,6 +18,7 @@ import {
   subCents,
 } from "../src/index.js";
 import { detectBankColumnRole, isFooterRow, matchClosingBalance, matchOpeningBalance, splitHeaderLine } from "../src/bankHeaders.js";
+import { findMoneyTokens } from "../src/moneyTokens.js";
 import { extractCheckbox } from "../src/taxBoxes.js";
 import { detectTaxFormKind, extractLabeledName } from "../src/taxDetect.js";
 import { findMaskedEin, findMaskedSsn, isValidEin, isValidSsn, maskEinValue, maskSsnValue } from "../src/tinMask.js";
@@ -57,7 +58,13 @@ describe("CPA coverage for cents, statements, and tax forms", () => {
     expect(detectBankColumnRole("Deposit")).toBe("credit");
     expect(detectBankColumnRole("Notes")).toBe("other");
     expect(matchOpeningBalance("nope")).toBeNull();
+    expect(matchOpeningBalance("Account opening balance: 10.00")).toBe("10.00");
+    expect(matchOpeningBalance("beginning balance  50.00")).toBe("50.00");
+    expect(matchOpeningBalance(`opening balance\t${"\t\t".repeat(32)}`)).toBeNull();
     expect(matchClosingBalance("Ending Balance: 10.00")).toBe("10.00");
+    expect(matchClosingBalance(`ending balance\t${"\t\t".repeat(32)}`)).toBeNull();
+    expect(findMoneyTokens(`12/01/2026 ACH 200.00 1,200.00 ${"9".repeat(64)}`)).toEqual(["200.00", "1,200.00"]);
+    expect(findMoneyTokens("1234,567.89 (450.00) -$19.99")).toEqual(["234,567.89", "(450.00)", "-$19.99"]);
     expect(splitHeaderLine("Date,Amount,Balance")).toEqual(["Date", "Amount", "Balance"]);
     expect(splitHeaderLine("Date\tAmount\tBalance")).toEqual(["Date", "Amount", "Balance"]);
     expect(isFooterRow({ rowIndex: 0, cells: [{ raw: "", value: null, type: "empty" }] })).toBe(true);

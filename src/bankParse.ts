@@ -4,6 +4,7 @@
  * @packageDocumentation
  */
 import { centsToDollars, parseMoneyToCents } from "./moneyCents.js";
+import { findMoneyTokens } from "./moneyTokens.js";
 import { cellForRole, rowFromAssigned } from "./bankRowBuild.js";
 import {
   detectBankColumnRole,
@@ -16,7 +17,6 @@ import {
 } from "./bankHeaders.js";
 import type { ExtractedDocument, ExtractedRow, ExtractedTable } from "./types.js";
 
-const MONEY_TOKEN_RE = /(?:\(?-?\$?\d{1,3}(?:,\d{3})*(?:\.\d{2})\)?|\(?-?\$?\d+\.\d{2}\)?)/g;
 const DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})\b/;
 const DATE_ANY_RE = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})\b/;
 
@@ -28,10 +28,6 @@ interface ParseState {
   closingCents: number | null;
   runningCents: number | null;
   page: number;
-}
-
-function moneyTokens(line: string): string[] {
-  return line.match(MONEY_TOKEN_RE) ?? [];
 }
 
 interface FlowAssignInput {
@@ -104,7 +100,7 @@ function buildBankRow(
   const dateMatch = DATE_PREFIX_RE.exec(line.trim());
   if (dateMatch === null) return null;
   const dateRaw = dateMatch[1] ?? "";
-  const tokens = moneyTokens(line);
+  const tokens = findMoneyTokens(line);
   if (tokens.length === 0) return null;
   const assigned = assignMoneyByRole(state.roles, tokens, state.runningCents);
   const description = descriptionFromLine(line, dateRaw, tokens);

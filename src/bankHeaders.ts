@@ -7,8 +7,9 @@ import type { ExtractedRow, ExtractedTable } from "./types.js";
 
 const HEADER_HINTS: readonly string[] = ["date", "description", "balance", "debit", "credit", "amount", "withdrawal", "deposit"];
 const FOOTER_RE = /^(page\s+\d+(\s+of\s+\d+)?|continued|continued on next page)$/i;
-const OPENING_RE = /(?:opening|beginning)\s+balance[:\s]+(.+)$/i;
-const CLOSING_RE = /(?:closing|ending)\s+balance[:\s]+(.+)$/i;
+const OPENING_LABELS: readonly string[] = ["opening", "beginning"];
+const CLOSING_LABELS: readonly string[] = ["closing", "ending"];
+const BALANCE_WORD = "balance";
 
 /** Column roles used when parsing bank-statement lines. */
 export type BankColumnRole = "date" | "description" | "debit" | "credit" | "amount" | "balance" | "other";
@@ -80,16 +81,69 @@ export function isFooterRow(row: ExtractedRow): boolean {
   return text === "" || isFooterLine(text);
 }
 
+function isJsSpace(ch: string | undefined): boolean {
+  return ch !== undefined && ch.trim() === "";
+}
+
+function skipJsSpaces(text: string, start: number): number {
+  let i = start;
+  while (isJsSpace(text[i])) i += 1;
+  return i;
+}
+
+function skipBalanceSeparators(text: string, start: number): number {
+  let i = start;
+  while (text[i] === ":" || isJsSpace(text[i])) i += 1;
+  return i;
+}
+
+function matchBalanceAfterLabel(lower: string, trimmed: string, labelAt: number, label: string): string | null {
+  let i = skipJsSpaces(trimmed, labelAt + label.length);
+  if (i === labelAt + label.length) return null;
+  if (!lower.startsWith(BALANCE_WORD, i)) return null;
+  i += BALANCE_WORD.length;
+  const afterBalance = i;
+  i = skipBalanceSeparators(trimmed, i);
+  if (i === afterBalance) return null;
+  const rest = trimmed.slice(i).trim();
+  return rest === "" ? null : rest;
+}
+
+function nextLabelHit(lower: string, labels: readonly string[], from: number): { at: number; label: string } | null {
+  let bestAt = -1;
+  let bestLabel = "";
+  for (const label of labels) {
+    const at = lower.indexOf(label, from);
+    if (at !== -1 && (bestAt === -1 || at < bestAt)) {
+      bestAt = at;
+      bestLabel = label;
+    }
+  }
+  return bestAt === -1 ? null : { at: bestAt, label: bestLabel };
+}
+
+function matchLabeledBalance(line: string, labels: readonly string[]): string | null {
+  const trimmed = line.trim();
+  const lower = trimmed.toLowerCase();
+  let from = 0;
+  while (from < lower.length) {
+    const hit = nextLabelHit(lower, labels, from);
+    if (hit === null) return null;
+    const value = matchBalanceAfterLabel(lower, trimmed, hit.at, hit.label);
+    if (value !== null) return value;
+    from = hit.at + 1;
+  }
+  return null;
+}
+
 /** Extracts an opening-balance money token from a statement line. */
 export function matchOpeningBalance(line: string): string | null {
-  const m = OPENING_RE.exec(line.trim());
-  return m?.[1]?.trim() ?? null;
+  return matchLabeledBalance(line, OPENING_LABELS);
 }
 
 /** Extracts a closing-balance money token from a statement line. */
 export function matchClosingBalance(line: string): string | null {
-  const m = CLOSING_RE.exec(line.trim());
-  return m?.[1]?.trim() ?? null;
+  return matchLabeledBalance(line, CLOSING_LABELS);
 }
 
 /** Splits a header line into column labels. */

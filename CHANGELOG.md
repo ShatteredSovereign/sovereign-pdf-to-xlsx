@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deterministic zero-LLM parsers for W-2 (boxes 1–20), 1099-NEC/MISC/INT/DIV, and Schedule K-1 (1065 and 1120-S), with masked/validated TINs and formula-safe `.xlsx` export.
 
 ### Fixed
+- Replace polynomial bank-statement and tax-form money/balance regexes with linear-time scanners so CodeQL ReDoS alerts stay at zero.
 - Fail closed on unknown CLI flags and missing flag values for `convert`, `verify`, and `feedback` (FM-001).
 - Parse RFC 4180 quoted newlines, reject unclosed quotes and ragged/truncated CSV/TSV rows, and reject empty table inputs (FM-007).
 - Reject empty, NUL-bearing, PDF, and ZIP/OOXML payloads presented as `.csv`/`.tsv`/`.json` (FM-027).

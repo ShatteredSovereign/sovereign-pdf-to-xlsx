@@ -4,9 +4,8 @@
  * @packageDocumentation
  */
 import { parseMoneyToCents } from "./moneyCents.js";
+import { findMoneyTokens } from "./moneyTokens.js";
 import type { TaxFormBox } from "./taxTypes.js";
-
-const MONEY_RE = /(?:\(?-?\$?\d{1,3}(?:,\d{3})*(?:\.\d{2})\)?|\(?-?\$?\d+\.\d{2}\)?)/g;
 
 /** Specification for one tax-form box. */
 export interface BoxSpec {
@@ -16,7 +15,7 @@ export interface BoxSpec {
 }
 
 function lastMoneyCents(line: string): number | undefined {
-  const tokens = line.match(MONEY_RE) ?? [];
+  const tokens = findMoneyTokens(line);
   const last = tokens[tokens.length - 1];
   if (last === undefined) return undefined;
   return parseMoneyToCents(last) ?? undefined;
