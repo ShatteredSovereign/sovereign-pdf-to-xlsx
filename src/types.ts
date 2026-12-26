@@ -3,6 +3,8 @@
  *
  * @packageDocumentation
  */
+import type { BankReconciliation } from "./bankTypes.js";
+import type { ParsedTaxForm } from "./taxTypes.js";
 
 /** Bounding box coordinates on an extracted source page. */
 export interface BoundingBox {
@@ -427,6 +429,10 @@ export interface PipelineResult {
   readonly outputPath?: string;
   /** Deterministic audit trail. */
   readonly audit: AuditTrail;
+  /** Integer-cent bank-statement reconciliation diagnostics. */
+  readonly reconciliation: BankReconciliation;
+  /** Parsed tax form when the source text is a supported information return. */
+  readonly taxForm: ParsedTaxForm | null;
 }
 
 /** Result of manual npm registry update check. */

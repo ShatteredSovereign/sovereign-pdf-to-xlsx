@@ -7,11 +7,19 @@
  * @packageDocumentation
  */
 import { DEFAULT_MIN_CONFIDENCE, DEFAULT_PENNY_TOLERANCE, ERROR_FLAG_PENALTY, MAX_FIDELITY_SCORE, WARNING_FLAG_PENALTY } from "./constants.js";
+import { addCents, centsToDollars, numberToCents } from "./moneyCents.js";
 import { findNonNumericMoneyCells, rowHasNonFiniteNumber } from "./numericGuards.js";
+import { checkRunningBalances } from "./verifierBalances.js";
+import {
+  assertValidOption,
+  centsDelta,
+  exceedsTolerance,
+  pushFlag,
+  round2,
+  type VerifyContext,
+} from "./verifierMath.js";
 import type { ExtractedDocument, ExtractedRow, ExtractedTable, MathVerificationResult, ReviewFlag } from "./types.js";
 
-const CENTS_SCALE = 100;
-const FLAG_ID_DIGITS = 3;
 const DECIMAL_PLACES = 2;
 
 /** Options controlling financial math verification tolerances. */
@@ -20,47 +28,6 @@ export interface VerifyMathOptions {
   readonly pennyTolerance?: number;
   /** Minimum row/cell confidence below which a warning is raised (default 0.85). */
   readonly minConfidence?: number;
-}
-
-interface VerifyContext {
-  readonly tolerance: number;
-  readonly minConfidence: number;
-  readonly flags: ReviewFlag[];
-  checkedRows: number;
-  checkedBalances: number;
-  checkedTotals: number;
-  checkedLineItems: number;
-  nextFlagId: number;
-}
-
-function round2(n: number): number {
-  return Math.round(n * CENTS_SCALE) / CENTS_SCALE;
-}
-
-function exceedsTolerance(discrepancy: number, tolerance: number): boolean {
-  return !Number.isFinite(discrepancy) || Math.abs(discrepancy) > tolerance;
-}
-
-function assertValidOption(name: string, value: number): number {
-  if (!Number.isFinite(value) || value < 0) {
-    throw new RangeError(`${name} must be a finite non-negative number (got ${String(value)}).`);
-  }
-  return value;
-}
-
-function rowDelta(row: ExtractedRow): number | null {
-  if (row.amount !== undefined) {
-    return row.amount;
-  }
-  if (row.debit !== undefined || row.credit !== undefined) {
-    return round2((row.credit ?? 0) - (row.debit ?? 0));
-  }
-  return null;
-}
-
-function pushFlag(ctx: VerifyContext, flag: Omit<ReviewFlag, "id">): void {
-  ctx.nextFlagId += 1;
-  ctx.flags.push({ id: `FLAG-${String(ctx.nextFlagId).padStart(FLAG_ID_DIGITS, "0")}`, ...flag });
 }
 
 function checkNonFiniteNumbers(table: ExtractedTable, row: ExtractedRow, ctx: VerifyContext): void {
@@ -110,7 +77,7 @@ function checkLineItemMath(table: ExtractedTable, row: ExtractedRow, ctx: Verify
   }
   ctx.checkedLineItems += 1;
   const expected = round2(row.quantity * row.rate);
-  const discrepancy = round2(row.amount - expected);
+  const discrepancy = centsDelta(row.amount, expected);
   if (exceedsTolerance(discrepancy, ctx.tolerance)) {
     pushFlag(ctx, {
       code: "LINE_ITEM_MISMATCH",
@@ -127,95 +94,15 @@ function checkLineItemMath(table: ExtractedTable, row: ExtractedRow, ctx: Verify
   }
 }
 
-function nextRunningBalance(
-  row: ExtractedRow,
-  priorBalance: number | undefined,
-  delta: number | null,
-): number | undefined {
-  if (row.balance !== undefined) return row.balance;
-  if (priorBalance !== undefined && delta !== null) return round2(priorBalance + delta);
-  return priorBalance;
-}
-
-function recordBalanceMismatch(
-  table: ExtractedTable,
-  row: ExtractedRow,
-  expected: number,
-  ctx: VerifyContext,
-): void {
-  const actual = row.balance ?? 0;
-  const discrepancy = round2(actual - expected);
-  if (!exceedsTolerance(discrepancy, ctx.tolerance)) return;
-  pushFlag(ctx, {
-    code: "BALANCE_MISMATCH",
-    severity: "error",
-    tableId: table.id,
-    rowIndex: row.rowIndex,
-    column: "Balance",
-    expected,
-    actual,
-    discrepancy,
-    message: `Row ${row.rowIndex} running balance mismatch: expected ${expected.toFixed(DECIMAL_PLACES)}, extracted ${actual.toFixed(DECIMAL_PLACES)} (diff ${discrepancy.toFixed(DECIMAL_PLACES)}).`,
-    ...(row.citation !== undefined ? { citation: row.citation } : {}),
-  });
-}
-
-function verifySingleRowBalance(
-  table: ExtractedTable,
-  row: ExtractedRow,
-  priorBalance: number | undefined,
-  ctx: VerifyContext,
-): number | undefined {
-  const delta = rowDelta(row);
-  if (priorBalance !== undefined && delta !== null && row.balance !== undefined) {
-    ctx.checkedBalances += 1;
-    recordBalanceMismatch(table, row, round2(priorBalance + delta), ctx);
-  }
-  return nextRunningBalance(row, priorBalance, delta);
-}
-
-function checkClosingBalance(
-  table: ExtractedTable,
-  computedClosing: number | undefined,
-  ctx: VerifyContext,
-): void {
-  if (table.closingBalance === undefined || computedClosing === undefined) {
-    return;
-  }
-  ctx.checkedBalances += 1;
-  const discrepancy = round2(table.closingBalance - computedClosing);
-  if (exceedsTolerance(discrepancy, ctx.tolerance)) {
-    pushFlag(ctx, {
-      code: "CLOSING_BALANCE_MISMATCH",
-      severity: "error",
-      tableId: table.id,
-      column: "Balance",
-      expected: computedClosing,
-      actual: table.closingBalance,
-      discrepancy,
-      message: `Table "${table.id}" closing balance mismatch: computed ${computedClosing.toFixed(DECIMAL_PLACES)}, stated ${table.closingBalance.toFixed(DECIMAL_PLACES)}.`,
-      ...(table.citation !== undefined ? { citation: table.citation } : {}),
-    });
-  }
-}
-
-function checkRunningBalances(table: ExtractedTable, ctx: VerifyContext): void {
-  let priorBalance: number | undefined = table.openingBalance;
-  for (const row of table.rows) {
-    priorBalance = verifySingleRowBalance(table, row, priorBalance, ctx);
-  }
-  checkClosingBalance(table, priorBalance, ctx);
-}
-
 function sumColumn(table: ExtractedTable, colIndex: number): number {
   let total = 0;
   for (const row of table.rows) {
     const cell = row.cells[colIndex];
     if (cell !== undefined && typeof cell.value === "number" && Number.isFinite(cell.value)) {
-      total += cell.value;
+      total = addCents(total, numberToCents(cell.value) ?? 0);
     }
   }
-  return round2(total);
+  return centsToDollars(total);
 }
 
 function checkOneColumnTotal(
@@ -230,7 +117,7 @@ function checkOneColumnTotal(
   if (colIndex === -1) return;
   ctx.checkedTotals += 1;
   const computed = sumColumn(table, colIndex);
-  const discrepancy = round2(computed - statedTotal);
+  const discrepancy = centsDelta(computed, statedTotal);
   if (exceedsTolerance(discrepancy, ctx.tolerance)) {
     pushFlag(ctx, {
       code: "COLUMN_TOTAL_MISMATCH",

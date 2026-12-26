@@ -5,17 +5,12 @@
  *
  * @packageDocumentation
  */
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
 import { handleUpdateCommand } from "./updateCommand.js";
 import { PACKAGE_NAME, PACKAGE_VERSION, REPO_URL } from "./constants.js";
 import { buildFeedbackUrl } from "./feedback.js";
-import { assertSupportedTableBytes } from "./csvRecords.js";
-import { getUnsupportedInputHint, parseCsvTables, parseJsonDocument } from "./parser.js";
 import { convertFileInAirgap } from "./pipeline.js";
-import { sanitizeUntrustedDocument } from "./sanitizer.js";
-import { verifyDocumentMath } from "./verifier.js";
-import type { CliIo, CliResult, DocumentSanitizeResult, ExtractedDocument, MathVerificationResult, PipelineResult } from "./types.js";
+import { runVerifyFile } from "./cliVerify.js";
+import type { CliIo, CliResult, PipelineResult } from "./types.js";
 
 interface ParsedFlags {
   readonly positionals: readonly string[];
@@ -144,6 +139,8 @@ function printConvertOutput(result: PipelineResult, asJson: boolean, io: CliIo):
       quarantined: result.sanitizer.quarantined,
       flagCount: result.verification.flags.length,
       sanitizerFindings: result.sanitizer.findings.length,
+      reconciliation: result.reconciliation,
+      taxForm: result.taxForm,
     }) + "\n");
     return;
   }
@@ -183,44 +180,6 @@ async function handleConvert(flags: ParsedFlags, io: CliIo): Promise<CliResult> 
   }
 }
 
-async function loadDocumentForVerify(filePath: string): Promise<ExtractedDocument> {
-  const ext = path.extname(filePath).toLowerCase();
-  const base = path.basename(filePath);
-  if (ext !== ".json" && ext !== ".csv" && ext !== ".tsv") {
-    throw new Error(`Unsupported input format "${ext || "(none)"}". ${getUnsupportedInputHint(ext)}`);
-  }
-  const bytes = new Uint8Array(await fs.readFile(filePath));
-  assertSupportedTableBytes(bytes, filePath);
-  const text = new TextDecoder("utf-8").decode(bytes);
-  return ext === ".json" ? parseJsonDocument(text, base) : parseCsvTables(text, base, ext === ".tsv" ? "\t" : ",");
-}
-
-interface VerifyOutputData {
-  readonly sourceName: string;
-  readonly sanitizer: DocumentSanitizeResult;
-  readonly verification: MathVerificationResult;
-  readonly asJson: boolean;
-}
-
-function printVerifyOutput(data: VerifyOutputData, io: CliIo): void {
-  const { sourceName, sanitizer, verification, asJson } = data;
-  if (asJson) {
-    io.stdout(JSON.stringify({
-      sourceName,
-      sanitizerClean: sanitizer.clean,
-      quarantined: sanitizer.quarantined,
-      sanitizerFindings: sanitizer.findings.length,
-      fidelityScore: verification.fidelityScore,
-      passed: verification.passed,
-      flags: verification.flags,
-    }) + "\n");
-    return;
-  }
-  io.stdout(
-    `Verified ${sourceName}: fidelity=${verification.fidelityScore}/100, passed=${verification.passed}, quarantined=${sanitizer.quarantined}, flags=${verification.flags.length}\n`,
-  );
-}
-
 async function handleVerify(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
   const rejected = rejectInvalidFlags(flags, VERIFY_FLAGS, "verify", io);
   if (rejected !== undefined) {
@@ -231,16 +190,7 @@ async function handleVerify(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
     io.stderr("Usage: sovereign-pdf-to-xlsx verify <file> [--strict] [--json]\n");
     return { exitCode: 2 };
   }
-  try {
-    const doc = await loadDocumentForVerify(filePath);
-    const sanitizer = sanitizeUntrustedDocument(doc);
-    const verification = verifyDocumentMath(sanitizer.document);
-    printVerifyOutput({ sourceName: doc.sourceName, sanitizer, verification, asJson: flags.booleans.has("--json") }, io);
-    return { exitCode: resolveStrictExit(flags, sanitizer.quarantined, verification.passed) };
-  } catch (err) {
-    io.stderr(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
-    return { exitCode: 1 };
-  }
+  return runVerifyFile(filePath, flags.booleans.has("--json"), flags.booleans.has("--strict"), io);
 }
 
 function handleFeedback(flags: ParsedFlags, io: CliIo): CliResult {

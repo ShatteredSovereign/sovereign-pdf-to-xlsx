@@ -6,7 +6,7 @@
 import type { ZipEntryInput } from "./zipWriter.js";
 
 /** Ordered worksheet names in emitted workbooks. */
-export const WORKBOOK_SHEET_NAMES = ["Extracted Tables", "Review Flags", "Audit Trail"] as const;
+export const WORKBOOK_SHEET_NAMES = ["Extracted Tables", "Review Flags", "Audit Trail", "Reconciliation"] as const;
 
 const FIRST_COL_WIDTH = 26;
 const STANDARD_COL_WIDTH = 16;
@@ -66,50 +66,63 @@ function buildStylesXml(): string {
   );
 }
 
-/** Builds the static OOXML package metadata and styles ZIP entries. */
-export function buildStaticOoxmlEntries(): readonly ZipEntryInput[] {
-  const contentTypes =
+function contentTypesXml(sheetCount: number): string {
+  const overrides = Array.from({ length: sheetCount }, (_, idx) => {
+    const n = idx + 1;
+    return `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`;
+  }).join("");
+  return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
     `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
     `<Default Extension="xml" ContentType="application/xml"/>` +
     `<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
     `<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>` +
-    `<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
-    `<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
-    `<Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>` +
-    `</Types>`;
+    overrides +
+    `</Types>`
+  );
+}
 
+function workbookXml(sheetNames: readonly string[]): string {
+  const sheets = sheetNames
+    .map((name, idx) => `<sheet name="${name}" sheetId="${idx + 1}" r:id="rId${idx + 1}"/>`)
+    .join("");
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+    `<sheets>${sheets}</sheets>` +
+    `</workbook>`
+  );
+}
+
+function workbookRels(sheetCount: number): string {
+  const sheetRels = Array.from({ length: sheetCount }, (_, idx) => {
+    const n = idx + 1;
+    return `<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`;
+  }).join("");
+  const styleId = sheetCount + 1;
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    sheetRels +
+    `<Relationship Id="rId${styleId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+    `</Relationships>`
+  );
+}
+
+/** Builds the static OOXML package metadata and styles ZIP entries. */
+export function buildStaticOoxmlEntries(sheetNames: readonly string[] = WORKBOOK_SHEET_NAMES): readonly ZipEntryInput[] {
   const rootRels =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
     `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>` +
     `</Relationships>`;
 
-  const workbookXml =
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
-    `<sheets>` +
-    `<sheet name="${WORKBOOK_SHEET_NAMES[0]}" sheetId="1" r:id="rId1"/>` +
-    `<sheet name="${WORKBOOK_SHEET_NAMES[1]}" sheetId="2" r:id="rId2"/>` +
-    `<sheet name="${WORKBOOK_SHEET_NAMES[2]}" sheetId="3" r:id="rId3"/>` +
-    `</sheets>` +
-    `</workbook>`;
-
-  const workbookRels =
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
-    `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>` +
-    `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>` +
-    `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>` +
-    `<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
-    `</Relationships>`;
-
   return [
-    { name: "[Content_Types].xml", data: contentTypes },
+    { name: "[Content_Types].xml", data: contentTypesXml(sheetNames.length) },
     { name: "_rels/.rels", data: rootRels },
-    { name: "xl/workbook.xml", data: workbookXml },
-    { name: "xl/_rels/workbook.xml.rels", data: workbookRels },
+    { name: "xl/workbook.xml", data: workbookXml(sheetNames) },
+    { name: "xl/_rels/workbook.xml.rels", data: workbookRels(sheetNames.length) },
     { name: "xl/styles.xml", data: buildStylesXml() },
   ];
 }

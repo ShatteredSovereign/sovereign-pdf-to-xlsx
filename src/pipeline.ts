@@ -14,9 +14,10 @@ import {
 } from "./airgap.js";
 import { DEFAULT_MAX_INPUT_BYTES } from "./constants.js";
 import { escalateFlaggedRows } from "./escalation.js";
-import { assertSupportedTableBytes } from "./csvRecords.js";
-import { getUnsupportedInputHint, parseCsvTables, parseJsonDocument } from "./parser.js";
+import { reconcileBankStatement } from "./bankReconcile.js";
+import { prepareFinancialDocument } from "./documentPrep.js";
 import { sanitizeUntrustedDocument } from "./sanitizer.js";
+import { parseFileBytes } from "./tableIntake.js";
 import { verifyDocumentMath } from "./verifier.js";
 import { emitXlsxWorkbook } from "./xlsxWriter.js";
 import type {
@@ -70,8 +71,10 @@ export async function runPipeline(
   const inputSha256 = sha256Hex(JSON.stringify(document));
 
   const sanitizer = sanitizeUntrustedDocument(document);
-  const initialVerification = verifyDocumentMath(sanitizer.document, buildVerifyOpts(options));
-  const esc = await maybeEscalate(sanitizer.document, initialVerification, sanitizer.quarantined, options);
+  const prepared = prepareFinancialDocument(sanitizer.document);
+  const initialVerification = verifyDocumentMath(prepared.document, buildVerifyOpts(options));
+  const esc = await maybeEscalate(prepared.document, initialVerification, sanitizer.quarantined, options);
+  const reconciliation = reconcileBankStatement(esc.document);
 
   const prelimAudit: AuditTrail = {
     inputSha256,
@@ -85,7 +88,10 @@ export async function runPipeline(
     escalations: esc.attempts,
     createdAt,
   };
-  const workbook = emitXlsxWorkbook(esc.document, esc.verification, prelimAudit);
+  const workbook = emitXlsxWorkbook(esc.document, esc.verification, prelimAudit, {
+    reconciliation,
+    taxForm: prepared.taxForm,
+  });
   const audit: AuditTrail = { ...prelimAudit, outputSha256: workbook.sha256 };
 
   return {
@@ -95,29 +101,9 @@ export async function runPipeline(
     escalations: esc.attempts,
     workbook,
     audit,
+    reconciliation,
+    taxForm: prepared.taxForm,
   };
-}
-
-async function parseFileBytes(
-  rawBytes: Uint8Array,
-  fileName: string,
-  options: PipelineOptions,
-): Promise<ExtractedDocument> {
-  const ext = path.extname(fileName).toLowerCase();
-  if (options.extractor !== undefined && options.extractor.supports(ext)) {
-    return options.extractor.extract(rawBytes, fileName);
-  }
-  return parseBuiltInTableBytes(rawBytes, fileName, ext);
-}
-
-function parseBuiltInTableBytes(rawBytes: Uint8Array, fileName: string, ext: string): ExtractedDocument {
-  if (ext !== ".json" && ext !== ".csv" && ext !== ".tsv") {
-    throw new Error(`Unsupported input format "${ext || "(none)"}". ${getUnsupportedInputHint(ext)}`);
-  }
-  assertSupportedTableBytes(rawBytes, fileName);
-  const text = new TextDecoder("utf-8").decode(rawBytes);
-  if (ext === ".json") return parseJsonDocument(text, fileName);
-  return parseCsvTables(text, fileName, ext === ".tsv" ? "\t" : ",");
 }
 
 function assertDocumentHasRows(doc: ExtractedDocument): void {
