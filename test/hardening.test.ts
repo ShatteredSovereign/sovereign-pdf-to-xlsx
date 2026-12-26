@@ -2,7 +2,14 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { convertFileInAirgap, emitXlsxWorkbook, neutralizeSpreadsheetFormula, verifyDocumentMath } from "../src/index.js";
+import {
+  assertSupportedTableBytes,
+  convertFileInAirgap,
+  emitXlsxWorkbook,
+  neutralizeSpreadsheetFormula,
+  parseCsvTables,
+  verifyDocumentMath,
+} from "../src/index.js";
 import type { AuditTrail, ExtractedDocument } from "../src/types.js";
 
 function sampleDoc(amount: number): ExtractedDocument {
@@ -82,5 +89,62 @@ describe("failure-mode hardening regressions", () => {
     expect(ok.outputPath).toBeDefined();
     const outFiles = await fs.readdir(outputDir);
     expect(outFiles.filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("rejects PDF/ZIP/NUL/empty payloads presented as text tables (FM-027)", () => {
+    expect(() => assertSupportedTableBytes(new Uint8Array(), "empty.csv")).toThrow(/empty/);
+    expect(() => assertSupportedTableBytes(Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d]), "poly.csv")).toThrow(/PDF/);
+    expect(() => assertSupportedTableBytes(Uint8Array.from([0x50, 0x4b, 0x03, 0x04]), "zip.csv")).toThrow(/ZIP/);
+    expect(() => assertSupportedTableBytes(Uint8Array.from([0x44, 0x00, 0x41]), "nul.csv")).toThrow(/NUL/);
+  });
+
+  it("flags NaN money text and non-finite JSON amounts instead of fidelity 100 (FM-029)", () => {
+    const doc = parseCsvTables("Date,Description,Amount,Balance\n2026-12-01,Bad,NaN,-\n", "nan.csv");
+    const res = verifyDocumentMath(doc);
+    expect(res.passed).toBe(false);
+    expect(res.flags.some((f) => f.code === "NON_NUMERIC_VALUE")).toBe(true);
+
+    const infDoc = sampleDoc(50);
+    const poisoned = {
+      ...infDoc,
+      tables: infDoc.tables.map((t) => ({
+        ...t,
+        rows: t.rows.map((r) => ({ ...r, amount: Number.POSITIVE_INFINITY })),
+      })),
+    };
+    const inf = verifyDocumentMath(poisoned);
+    expect(inf.passed).toBe(false);
+    expect(inf.flags.some((f) => f.code === "NON_FINITE_VALUE")).toBe(true);
+  });
+
+  it("fails closed on empty, polyglot, truncated, and quoted-newline CSV converts (FM-007/FM-027)", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "pdf2xlsx-cli-gap-"));
+    const intakeDir = path.join(root, "intake");
+    const outputDir = path.join(root, "output");
+    await fs.mkdir(intakeDir);
+    await fs.mkdir(outputDir);
+    try {
+      await fs.writeFile(path.join(intakeDir, "empty.csv"), "");
+      await expect(convertFileInAirgap("empty.csv", { airgap: { intakeDir, outputDir } })).rejects.toThrow(/empty/);
+
+      await fs.mkdir(path.join(intakeDir, "adir"));
+      await expect(convertFileInAirgap("adir", { airgap: { intakeDir, outputDir } })).rejects.toThrow(/not a regular file|Airgap path/);
+
+      await fs.writeFile(path.join(intakeDir, "blank.csv"), "   \n");
+      await expect(convertFileInAirgap("blank.csv", { airgap: { intakeDir, outputDir } })).rejects.toThrow(/no extractable table rows/);
+
+      await fs.writeFile(path.join(intakeDir, "poly.csv"), "%PDF-1.4\nDate,Amount\n2026-12-01,10\n");
+      await expect(convertFileInAirgap("poly.csv", { airgap: { intakeDir, outputDir } })).rejects.toThrow(/PDF/);
+
+      await fs.writeFile(path.join(intakeDir, "trunc.csv"), "Date,Description,Amount,Balance\n2026-12-02,Cloud Hos\n");
+      await expect(convertFileInAirgap("trunc.csv", { airgap: { intakeDir, outputDir } })).rejects.toThrow(/truncated or ragged/);
+
+      await fs.writeFile(path.join(intakeDir, "qnl.csv"), 'Date,Description,Amount\n2026-12-01,"line1\nline2",10.00\n');
+      const ok = await convertFileInAirgap("qnl.csv", { airgap: { intakeDir, outputDir } });
+      expect(ok.verification.passed).toBe(true);
+      expect(ok.document.tables[0]?.rows[0]?.amount).toBe(10);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 });

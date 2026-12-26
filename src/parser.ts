@@ -5,6 +5,7 @@
  */
 import * as path from "node:path";
 import { FORBIDDEN_KEYS } from "./constants.js";
+import { assertRectangularRows, parseCsvRecords } from "./csvRecords.js";
 import { getUnsupportedInputHint, normalizeIsoDate, normalizeMoney } from "./normalizers.js";
 import type {
   ExtractedDocument,
@@ -14,6 +15,7 @@ import type {
 } from "./types.js";
 
 export { getUnsupportedInputHint, normalizeIsoDate, normalizeMoney };
+export { assertSupportedTableBytes } from "./csvRecords.js";
 
 type ColumnRole = "date" | "description" | "quantity" | "rate" | "amount" | "debit" | "credit" | "balance";
 
@@ -27,41 +29,6 @@ const ROLE_RULES: readonly (readonly [ColumnRole, readonly string[]])[] = [
   ["credit", ["credit", "deposit"]],
   ["amount", ["amount", "total"]],
 ];
-
-interface CsvScanState {
-  cur: string;
-  inQuotes: boolean;
-  readonly out: string[];
-}
-
-function stepCsvChar(line: string, idx: number, delimiter: string, st: CsvScanState): number {
-  const ch = line.charAt(idx);
-  if (ch === '"') {
-    const isEscaped = st.inQuotes && line.charAt(idx + 1) === '"';
-    if (isEscaped) {
-      st.cur += '"';
-      return idx + 1;
-    }
-    st.inQuotes = !st.inQuotes;
-    return idx;
-  }
-  if (ch === delimiter && !st.inQuotes) {
-    st.out.push(st.cur);
-    st.cur = "";
-    return idx;
-  }
-  st.cur += ch;
-  return idx;
-}
-
-function splitCsvLine(line: string, delimiter: string): string[] {
-  const st: CsvScanState = { cur: "", inQuotes: false, out: [] };
-  for (let i = 0; i < line.length; i += 1) {
-    i = stepCsvChar(line, i, delimiter, st);
-  }
-  st.out.push(st.cur);
-  return st.out;
-}
 
 function detectColumnRole(header: string): ColumnRole | null {
   const h = header.trim().toLowerCase();
@@ -166,17 +133,14 @@ export function parseCsvTables(
   sourceName: string,
   delimiter = ",",
 ): ExtractedDocument {
-  const lines = content
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
-    .split("\n")
-    .filter((l) => l.trim().length > 0);
-  if (lines.length === 0) {
+  const records = parseCsvRecords(content, delimiter);
+  if (records.length === 0) {
     return { sourceName, extractor: "csv-parser", tables: [], rawText: content };
   }
-  const headers = splitCsvLine(lines[0] ?? "", delimiter).map((h) => h.trim());
+  const headers = (records[0] ?? []).map((h) => h.trim());
+  assertRectangularRows(headers, records);
   const roles = headers.map((h) => detectColumnRole(h));
-  const rows = lines.slice(1).map((line, idx) => buildCsvRow(splitCsvLine(line, delimiter), roles, idx));
+  const rows = records.slice(1).map((fields, idx) => buildCsvRow(fields, roles, idx));
   const table: ExtractedTable = {
     id: "table-1",
     title: path.basename(sourceName, path.extname(sourceName)) || "Extracted Table",
@@ -207,6 +171,39 @@ function assertNoForbiddenKeys(value: unknown): void {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function assertFiniteNumberField(value: unknown, label: string): void {
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    throw new Error(`JSON field "${label}" must be a finite number.`);
+  }
+}
+
+function assertJsonRowShape(row: unknown, tableIndex: number, rowIdx: number): void {
+  if (!isRecord(row) || !Array.isArray(row["cells"])) {
+    throw new Error(`JSON table ${tableIndex} row ${rowIdx} must include a cells array.`);
+  }
+  for (const key of ["quantity", "rate", "amount", "debit", "credit", "balance", "confidence"]) {
+    assertFiniteNumberField(row[key], `tables[${tableIndex}].rows[${rowIdx}].${key}`);
+  }
+}
+
+function assertJsonTableShape(table: unknown, index: number): void {
+  if (!isRecord(table) || !Array.isArray(table["headers"]) || !Array.isArray(table["rows"])) {
+    throw new Error(`JSON table ${index} must include headers and rows arrays.`);
+  }
+  assertFiniteNumberField(table["openingBalance"], `tables[${index}].openingBalance`);
+  assertFiniteNumberField(table["closingBalance"], `tables[${index}].closingBalance`);
+  table["rows"].forEach((row, rowIdx) => {
+    assertJsonRowShape(row, index, rowIdx);
+  });
+}
+
+function assertJsonTables(tables: readonly unknown[]): ExtractedTable[] {
+  tables.forEach((table, index) => {
+    assertJsonTableShape(table, index);
+  });
+  return tables as ExtractedTable[];
 }
 
 function parsePagesFallback(
@@ -264,7 +261,7 @@ export function parseJsonDocument(content: string, sourceName: string): Extracte
   const resolvedSource = typeof parsed["sourceName"] === "string" ? parsed["sourceName"] : sourceName;
   const extractor = typeof parsed["extractor"] === "string" ? parsed["extractor"] : "json-input";
   if (Array.isArray(parsed["tables"])) {
-    return buildTablesDocument(parsed, resolvedSource, extractor, parsed["tables"] as ExtractedTable[]);
+    return buildTablesDocument(parsed, resolvedSource, extractor, assertJsonTables(parsed["tables"]));
   }
   if (Array.isArray(parsed["pages"])) {
     return parsePagesFallback(parsed["pages"], resolvedSource, extractor);
