@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Multi-page bank-statement stitching across repeated headers/footers, with exact integer-cent running-balance continuity and period tie-out (`opening + credits - debits === closing`).
+- Structured reconciliation diagnostics in JSON output and a dedicated `Reconciliation` worksheet, including discrepancy cents and the offending row/page index.
+- Deterministic zero-LLM parsers for W-2 (boxes 1–20), 1099-NEC/MISC/INT/DIV, and Schedule K-1 (1065 and 1120-S), with masked/validated TINs and formula-safe `.xlsx` export.
+
 ### Fixed
 - Fail closed on unknown CLI flags and missing flag values for `convert`, `verify`, and `feedback` (FM-001).
 - Parse RFC 4180 quoted newlines, reject unclosed quotes and ragged/truncated CSV/TSV rows, and reject empty table inputs (FM-007).

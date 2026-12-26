@@ -24,7 +24,7 @@ extract (JSON / CSV / TSV / ExtractorAdapter)
   -> zero-LLM sanitizer (Trojan Source / invisible Unicode / prompt-injection quarantine)
   -> hard financial math verifier (running balances, closing balances, column totals, qty*rate)
   -> airgapped selective row escalation (loopback or single HTTPS BYOK, strict JSON + re-verify)
-  -> pure-TS OOXML .xlsx emitter (3 sheets, typed numbers, ISO dates, live =SUM/=ROUND formulas)
+  -> pure-TS OOXML .xlsx emitter (typed numbers, ISO dates, live =SUM/=ROUND formulas, Reconciliation sheet)
 ```
 
 ## Benchmark Highlights
@@ -81,7 +81,8 @@ const result = await runPipeline(doc, {
 
 console.log(result.verification.fidelityScore); // 0..100
 console.log(result.sanitizer.quarantined);      // false on clean docs
-console.log(result.workbook.sheetNames);        // ["Extracted Tables", "Review Flags", "Audit Trail"]
+console.log(result.workbook.sheetNames);        // ["Extracted Tables", "Review Flags", "Audit Trail", "Reconciliation"]
+console.log(result.reconciliation.status);      // "balanced" | "discrepancy" | "incomplete" | "not_applicable"
 
 // 2. Airgapped filesystem conversion (blocks .. traversal and symlink escapes)
 const saved = await convertFileInAirgap("checking-dec.csv", {
@@ -96,11 +97,15 @@ console.log(saved.outputPath);
 
 ## Emitted `.xlsx` Workbook Structure
 
-Every generated workbook is a spec-compliant OOXML ZIP built with `node:zlib` containing three sheets:
+Every generated workbook is a spec-compliant OOXML ZIP built with `node:zlib` containing:
 
 1. **`Extracted Tables`**: Typed numeric cells (`#,##0.00`), ISO dates (`yyyy-mm-dd`), live `=SUM(...)` total rows, live `=ROUND(total - stated, 2)` tie-out check rows, `Page` and `BBox` citation columns, yellow/red review-flag cell fills, and apostrophe-neutralized untrusted formula strings.
 2. **`Review Flags`**: Every warning and error finding with code, table, row, column, expected vs. actual values, exact discrepancy, source citation, and message.
 3. **`Audit Trail`**: Input SHA-256 hash, sanitizer verdict, quarantine status, active airgap policy summary, final fidelity score, UTC timestamp, and per-row escalation audit log.
+4. **`Reconciliation`**: Integer-cent bank-statement period tie-out (`opening + credits - debits === closing`), row-by-row running-balance checks, and the exact offending row/page when a break is found.
+5. **`Tax Form`** (when the source is a W-2, 1099-NEC/MISC/INT/DIV, or Schedule K-1): masked TINs and typed boxes.
+
+Multi-page bank statements are stitched across repeated page headers and footers before verification. Tax forms are parsed deterministically with zero LLM calls. All monetary math uses exact integer cents.
 
 ## Security and Airgap Boundaries
 

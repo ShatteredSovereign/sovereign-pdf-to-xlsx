@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { FORBIDDEN_KEYS } from "./constants.js";
 import { assertRectangularRows, parseCsvRecords } from "./csvRecords.js";
 import { getUnsupportedInputHint, normalizeIsoDate, normalizeMoney } from "./normalizers.js";
+import { joinPageTexts, parseSpecializedPages, specializeEmptyTables } from "./pageIntake.js";
 import type {
   ExtractedDocument,
   ExtractedRow,
@@ -211,13 +212,7 @@ function parsePagesFallback(
   sourceName: string,
   extractor: string,
 ): ExtractedDocument {
-  const textParts: string[] = [];
-  for (const page of pages) {
-    if (isRecord(page) && typeof page["text"] === "string") {
-      textParts.push(page["text"]);
-    }
-  }
-  const joined = textParts.join("\n");
+  const joined = joinPageTexts(pages);
   const parsed = parseCsvTables(joined, sourceName, ",");
   return {
     ...parsed,
@@ -261,9 +256,15 @@ export function parseJsonDocument(content: string, sourceName: string): Extracte
   const resolvedSource = typeof parsed["sourceName"] === "string" ? parsed["sourceName"] : sourceName;
   const extractor = typeof parsed["extractor"] === "string" ? parsed["extractor"] : "json-input";
   if (Array.isArray(parsed["tables"])) {
-    return buildTablesDocument(parsed, resolvedSource, extractor, assertJsonTables(parsed["tables"]));
+    const tables = assertJsonTables(parsed["tables"]);
+    const built = buildTablesDocument(parsed, resolvedSource, extractor, tables);
+    return specializeEmptyTables(built);
   }
   if (Array.isArray(parsed["pages"])) {
+    const specialized = parseSpecializedPages(parsed["pages"], resolvedSource, extractor);
+    if (specialized !== null) {
+      return specialized;
+    }
     return parsePagesFallback(parsed["pages"], resolvedSource, extractor);
   }
   throw new Error('JSON document must contain a "tables" array or a "pages" array.');

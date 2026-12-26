@@ -86,6 +86,24 @@ export { computeCrc32, createZipBuffer, readZipEntries } from "./zipWriter.js";
 export type { ZipEntryInput } from "./zipWriter.js";
 export { colIndexToLetter, emitXlsxWorkbook } from "./xlsxWriter.js";
 export { convertFileInAirgap, runPipeline } from "./pipeline.js";
+export {
+  addCents,
+  centsToDollars,
+  formatCents,
+  isSafeCents,
+  numberToCents,
+  parseMoneyToCents,
+  subCents,
+} from "./moneyCents.js";
+export { parseBankStatementText, looksLikeBankStatementText } from "./bankParse.js";
+export { stitchBankStatementDocument } from "./bankStitch.js";
+export { reconcileBankStatement, reconcileBankStatementTable } from "./bankReconcile.js";
+export type { BankReconciliation, PeriodTieOut, RunningBalanceCheck } from "./bankTypes.js";
+export { prepareFinancialDocument } from "./documentPrep.js";
+export { parseTaxForm, taxFormToDocument } from "./taxForms.js";
+export { detectTaxFormKind } from "./taxDetect.js";
+export { isValidEin, isValidSsn, maskEinValue, maskSsnValue } from "./tinMask.js";
+export type { MaskedTin, ParsedTaxForm, TaxFormBox, TaxFormKind } from "./taxTypes.js";
 export { checkUpdate, isNewerVersion } from "./checkUpdate.js";
 export type { CheckUpdateOptions } from "./checkUpdate.js";
 export { buildFeedbackUrl, NEW_ISSUE_URL, redactText } from "./feedback.js";

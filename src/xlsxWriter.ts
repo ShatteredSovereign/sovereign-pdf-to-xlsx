@@ -1,16 +1,34 @@
 /**
- * Zero-dependency pure-TypeScript OOXML (.xlsx) 3-sheet workbook emitter.
+ * Zero-dependency pure-TypeScript OOXML workbook emitter.
  *
  * @packageDocumentation
  */
 import * as crypto from "node:crypto";
-import { neutralizeSpreadsheetFormula } from "./sanitizer.js";
+import { buildReconciliationSheet, buildTaxFormSheet } from "./xlsxExtraSheets.js";
+import {
+  colIndexToLetter,
+  formatBbox,
+  makeFormulaCellXml,
+  makeNumberCellXml,
+  makeOptionalNumberXml,
+  makeTextCellXml,
+  STYLE_CURRENCY,
+  STYLE_DATE,
+  STYLE_DEFAULT,
+  STYLE_ERR_CURRENCY,
+  STYLE_ERR_TEXT,
+  STYLE_HEADER,
+  STYLE_TOTAL_CURRENCY,
+  STYLE_WARN_CURRENCY,
+  STYLE_WARN_TEXT,
+} from "./xlsxCells.js";
 import { buildStaticOoxmlEntries, WORKBOOK_SHEET_NAMES, wrapWorksheetXml } from "./xlsxTemplates.js";
 import { createZipBuffer } from "./zipWriter.js";
 import type { ZipEntryInput } from "./zipWriter.js";
+import type { BankReconciliation } from "./bankTypes.js";
+import type { ParsedTaxForm } from "./taxTypes.js";
 import type {
   AuditTrail,
-  Citation,
   ExtractedDocument,
   ExtractedRow,
   ExtractedTable,
@@ -20,66 +38,12 @@ import type {
   WorkbookEmitResult,
 } from "./types.js";
 
-const ALPHABET_SIZE = 26;
-const ASCII_UPPER_A = 65;
 const TABLES_SHEET_COLS = 12;
 const AUDIT_SHEET_COLS = 9;
 const FIRST_DATA_ROW = 2;
 const AUDIT_ESC_GAP = 3;
 
-const STYLE_DEFAULT = 0;
-const STYLE_HEADER = 1;
-const STYLE_CURRENCY = 2;
-const STYLE_DATE = 3;
-const STYLE_WARN_TEXT = 4;
-const STYLE_ERR_TEXT = 5;
-const STYLE_TOTAL_CURRENCY = 6;
-const STYLE_WARN_CURRENCY = 7;
-const STYLE_ERR_CURRENCY = 8;
-
-function xmlEscape(input: string): string {
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
-/** Converts a 0-based column index into an Excel column letter (0 -> A, 26 -> AA). */
-export function colIndexToLetter(index: number): string {
-  let n = index + 1;
-  let result = "";
-  while (n > 0) {
-    const rem = (n - 1) % ALPHABET_SIZE;
-    result = String.fromCharCode(ASCII_UPPER_A + rem) + result;
-    n = Math.floor((n - 1) / ALPHABET_SIZE);
-  }
-  return result;
-}
-
-function makeTextCellXml(ref: string, rawText: string, style: number): string {
-  const safe = xmlEscape(neutralizeSpreadsheetFormula(rawText));
-  return `<c r="${ref}" t="inlineStr" s="${style}"><is><t>${safe}</t></is></c>`;
-}
-
-function makeNumberCellXml(ref: string, val: number, style: number): string {
-  return Number.isFinite(val) ? `<c r="${ref}" t="n" s="${style}"><v>${val}</v></c>` : makeTextCellXml(ref, "", style);
-}
-
-function makeOptionalNumberXml(ref: string, val: number | undefined, numStyle: number, textStyle: number): string {
-  return val !== undefined && Number.isFinite(val) ? makeNumberCellXml(ref, val, numStyle) : makeTextCellXml(ref, "", textStyle);
-}
-
-function makeFormulaCellXml(ref: string, formula: string, style: number): string {
-  return `<c r="${ref}" s="${style}"><f>${xmlEscape(formula)}</f></c>`;
-}
-
-function formatBbox(citation?: Citation): string {
-  if (citation?.bbox === undefined) return "";
-  const b = citation.bbox;
-  return `${b.x},${b.y},${b.width},${b.height}`;
-}
+export { colIndexToLetter } from "./xlsxCells.js";
 
 function rowFlagSeverity(
   tableId: string,
@@ -287,26 +251,58 @@ function buildAuditTrailSheet(audit: AuditTrail): string {
   return wrapWorksheetXml(rowsXml, AUDIT_SHEET_COLS);
 }
 
+/** Optional extra sheets emitted alongside the core workbook. */
+export interface WorkbookExtras {
+  readonly reconciliation?: BankReconciliation;
+  readonly taxForm?: ParsedTaxForm | null;
+}
+
+function sheetNamesFor(extras: WorkbookExtras): string[] {
+  const names: string[] = [...WORKBOOK_SHEET_NAMES];
+  if (extras.taxForm !== undefined && extras.taxForm !== null) {
+    names.push("Tax Form");
+  }
+  return names;
+}
+
+function emptyReconciliation(): BankReconciliation {
+  return {
+    balanced: true,
+    discrepancyCents: 0,
+    status: "not_applicable",
+    period: null,
+    rowChecks: [],
+  };
+}
+
 /**
- * Emits a spec-compliant, 3-sheet OOXML .xlsx workbook with typed numbers,
- * ISO dates, live =SUM/=ROUND tie-out formulas, citations, and review-flag fills.
+ * Emits a spec-compliant OOXML .xlsx workbook with typed numbers,
+ * ISO dates, live =SUM/=ROUND tie-out formulas, citations, review-flag fills,
+ * a Reconciliation sheet, and an optional Tax Form sheet.
  */
 export function emitXlsxWorkbook(
   doc: ExtractedDocument,
   verification: MathVerificationResult,
   audit: AuditTrail,
+  extras: WorkbookExtras = {},
 ): WorkbookEmitResult {
+  const sheetNames = sheetNamesFor(extras);
+  const rec = extras.reconciliation ?? emptyReconciliation();
   const entries: ZipEntryInput[] = [
-    ...buildStaticOoxmlEntries(),
+    ...buildStaticOoxmlEntries(sheetNames),
     { name: "xl/worksheets/sheet1.xml", data: buildExtractedTablesSheet(doc, verification) },
     { name: "xl/worksheets/sheet2.xml", data: buildReviewFlagsSheet(verification) },
     { name: "xl/worksheets/sheet3.xml", data: buildAuditTrailSheet(audit) },
+    { name: "xl/worksheets/sheet4.xml", data: buildReconciliationSheet(rec) },
   ];
+  if (extras.taxForm !== undefined && extras.taxForm !== null) {
+    entries.push({ name: "xl/worksheets/sheet5.xml", data: buildTaxFormSheet(extras.taxForm) });
+  }
   const buffer = createZipBuffer(entries);
   const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
   return {
     buffer,
-    sheetNames: [...WORKBOOK_SHEET_NAMES],
+    sheetNames,
     entryCount: entries.length,
     sha256,
     byteLength: buffer.byteLength,

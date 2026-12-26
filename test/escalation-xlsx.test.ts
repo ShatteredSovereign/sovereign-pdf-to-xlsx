@@ -197,9 +197,9 @@ describe("zipWriter, xlsxWriter, and convertFileInAirgap", () => {
     const res = await runPipeline(makeMismatchDoc(), {
       now: () => new Date("2026-12-24T12:00:00Z"),
     });
-    expect(res.workbook.sheetNames).toEqual(["Extracted Tables", "Review Flags", "Audit Trail"]);
+    expect(res.workbook.sheetNames).toEqual(["Extracted Tables", "Review Flags", "Audit Trail", "Reconciliation"]);
     const entries = readZipEntries(res.workbook.buffer);
-    expect(entries.size).toBe(8);
+    expect(entries.size).toBe(9);
 
     const sheet1 = new TextDecoder().decode(entries.get("xl/worksheets/sheet1.xml"));
     const sheet2 = new TextDecoder().decode(entries.get("xl/worksheets/sheet2.xml"));
