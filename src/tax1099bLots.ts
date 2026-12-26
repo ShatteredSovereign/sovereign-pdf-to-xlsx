@@ -7,11 +7,13 @@ import { collectDates } from "./bankDateMatch.js";
 import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
 import {
+  applyInlineLot,
   applyLotLabel,
   applyTermCovered,
   assignLotIds,
   datesOnLine,
   finishLot,
+  isInlineLotLine,
   isLotStart,
   isSummaryLine,
   lastMoneyCents,
@@ -57,25 +59,63 @@ function pushFinished(lots: Tax1099BLot[], draft: LotDraft | undefined, state: S
   if (lot !== undefined) lots.push(lot);
 }
 
-/** Extracts every 1099-B lot from labeled blocks or tabular statement rows. */
+function inlineLot(line: string, state: SectionState): Tax1099BLot | undefined {
+  if (!isInlineLotLine(line)) return undefined;
+  const draft: LotDraft = {};
+  applyInlineLot(draft, line);
+  return finishLot(draft, state);
+}
+
+function cloneState(state: SectionState): SectionState {
+  const next: SectionState = {};
+  if (state.term !== undefined) next.term = state.term;
+  if (state.covered !== undefined) next.covered = state.covered;
+  return next;
+}
+
+function flushOnSectionChange(
+  lots: Tax1099BLot[],
+  draft: LotDraft | undefined,
+  state: SectionState,
+  line: string,
+): LotDraft | undefined {
+  const next = cloneState(state);
+  applyTermCovered(line, next);
+  if (next.term === state.term && next.covered === state.covered) return draft;
+  pushFinished(lots, draft, state);
+  return undefined;
+}
+
+function consumeLotLine(
+  line: string,
+  lots: Tax1099BLot[],
+  draft: LotDraft | undefined,
+  state: SectionState,
+): LotDraft | undefined {
+  const open = flushOnSectionChange(lots, draft, state, line);
+  applyTermCovered(line, state);
+  if (isLotStart(line)) {
+    pushFinished(lots, open, state);
+    const next: LotDraft = {};
+    applyLotLabel(next, line);
+    return next;
+  }
+  if (open !== undefined && !isSummaryLine(line)) {
+    applyLotLabel(open, line);
+    return open;
+  }
+  const parsed = tabularLot(line, state) ?? inlineLot(line, state);
+  if (parsed !== undefined) lots.push(parsed);
+  return open;
+}
+
+/** Extracts every 1099-B lot from labeled blocks, inline rows, or tabular statement rows. */
 export function parse1099BLots(text: string): Tax1099BLot[] {
   const lots: Tax1099BLot[] = [];
   const state: SectionState = {};
   let draft: LotDraft | undefined;
   for (const line of text.split(/\r?\n/)) {
-    applyTermCovered(line, state);
-    if (isLotStart(line)) {
-      pushFinished(lots, draft, state);
-      draft = {};
-      applyLotLabel(draft, line);
-      continue;
-    }
-    if (draft !== undefined && !isSummaryLine(line)) {
-      applyLotLabel(draft, line);
-      continue;
-    }
-    const tabular = tabularLot(line, state);
-    if (tabular !== undefined) lots.push(tabular);
+    draft = consumeLotLine(line, lots, draft, state);
   }
   pushFinished(lots, draft, state);
   return lots;

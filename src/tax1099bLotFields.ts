@@ -7,6 +7,7 @@ import { collectDates } from "./bankDateMatch.js";
 import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
 import { formatIsoDate, normalizeIsoDate } from "./normalizers.js";
+import { applyLotMoney, assignPositionalMoney, inlineLotCutIndex } from "./tax1099bLotMoney.js";
 import type { Tax1099BLot } from "./taxTypes.js";
 
 /** Mutable draft of one 1099-B lot while lines are scanned. */
@@ -113,25 +114,31 @@ export function applyTermCovered(line: string, state: SectionState): void {
   applyCovered(line, state);
 }
 
-function assignWashOrBasis(draft: LotDraft, line: string, cents: number): boolean {
-  if (lineHas(line, "wash sale") || lineHas(line, "box 1g")) {
-    draft.washSaleCents = cents;
-    return true;
-  }
-  if (lineHas(line, "cost or other basis") || lineHas(line, "cost basis") || lineHas(line, "box 1e")) {
-    draft.basisCents = cents;
-    return true;
+function hasLetter(line: string): boolean {
+  for (const ch of line) {
+    const lower = ch.toLowerCase();
+    if (lower >= "a" && lower <= "z") return true;
   }
   return false;
 }
 
-function applyLotMoney(draft: LotDraft, line: string): void {
-  const cents = lastMoneyCents(line);
-  if (cents === undefined) return;
-  if (assignWashOrBasis(draft, line, cents)) return;
-  if ((lineHas(line, "proceeds") || lineHas(line, "box 1d")) && !isSummaryLine(line)) {
-    draft.proceedsCents = cents;
+/** True when a date-less line is a single-line 1099-B lot with proceeds and basis. */
+export function isInlineLotLine(line: string): boolean {
+  if (isSummaryLine(line) || isLotStart(line)) return false;
+  if (datesOnLine(line).length >= 2) return false;
+  return findMoneyTokens(line).length >= 2 && hasLetter(line);
+}
+
+/** Applies labeled or positional money fields from one date-less inline lot line. */
+export function applyInlineLot(draft: LotDraft, line: string): void {
+  const cut = inlineLotCutIndex(line);
+  const description = (cut <= 0 ? line : line.slice(0, cut)).trim();
+  if (description !== "") draft.description = description;
+  applyLotLabel(draft, line);
+  if (draft.proceedsCents === undefined || draft.basisCents === undefined) {
+    assignPositionalMoney(draft, findMoneyTokens(line));
   }
+  if (draft.washSaleCents === undefined) draft.washSaleCents = 0;
 }
 
 function assignLotDate(draft: LotDraft, line: string, needles: readonly string[], key: "dateAcquired" | "dateSold"): void {
@@ -184,7 +191,7 @@ export function finishLot(draft: LotDraft, state: SectionState): Tax1099BLot | u
   assignDefined(lot, "dateSold", draft.dateSold);
   assignDefined(lot, "proceedsCents", draft.proceedsCents);
   assignDefined(lot, "basisCents", draft.basisCents);
-  assignDefined(lot, "washSaleCents", draft.washSaleCents);
+  assignDefined(lot, "washSaleCents", draft.washSaleCents ?? 0);
   assignDefined(lot, "term", draft.term ?? state.term);
   assignDefined(lot, "covered", draft.covered ?? state.covered);
   return lot;
