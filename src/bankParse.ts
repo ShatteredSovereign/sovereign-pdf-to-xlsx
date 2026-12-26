@@ -7,6 +7,14 @@ import { centsToDollars, parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
 import { cellForRole, rowFromAssigned } from "./bankRowBuild.js";
 import {
+  createDateResolveState,
+  matchDatePrefix,
+  resolveBankDate,
+  textHasBankDate,
+  type DateResolveState,
+} from "./bankDates.js";
+import { isPendingOrMemoText } from "./bankPending.js";
+import {
   detectBankColumnRole,
   isFooterLine,
   isRepeatedHeaderLine,
@@ -17,9 +25,6 @@ import {
 } from "./bankHeaders.js";
 import type { ExtractedDocument, ExtractedRow, ExtractedTable } from "./types.js";
 
-const DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})\b/;
-const DATE_ANY_RE = /\b(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})\b/;
-
 interface ParseState {
   headers: string[];
   roles: BankColumnRole[];
@@ -28,6 +33,7 @@ interface ParseState {
   closingCents: number | null;
   runningCents: number | null;
   page: number;
+  dates: DateResolveState;
 }
 
 interface FlowAssignInput {
@@ -84,26 +90,38 @@ function assignMoneyByRole(
   return assigned;
 }
 
+function isTokenBoundary(ch: string | undefined): boolean {
+  return ch === undefined || ch === " " || ch === "\t";
+}
+
+function stripToken(rest: string, token: string): string {
+  let from = rest.length;
+  while (from >= 0) {
+    const idx = rest.lastIndexOf(token, from);
+    if (idx === -1) return rest;
+    if (isTokenBoundary(rest[idx - 1]) && isTokenBoundary(rest[idx + token.length])) {
+      return `${rest.slice(0, idx)}${rest.slice(idx + token.length)}`;
+    }
+    from = idx - 1;
+  }
+  return rest;
+}
+
 function descriptionFromLine(line: string, dateRaw: string, tokens: readonly string[]): string {
   let rest = line.slice(dateRaw.length).trim();
-  for (const token of tokens) {
-    const idx = rest.lastIndexOf(token);
-    if (idx !== -1) rest = `${rest.slice(0, idx)}${rest.slice(idx + token.length)}`;
-  }
+  for (const token of tokens) rest = stripToken(rest, token);
   return rest.replace(/\s+/g, " ").trim();
 }
 
-function buildBankRow(
-  line: string,
-  state: ParseState,
-): ExtractedRow | null {
-  const dateMatch = DATE_PREFIX_RE.exec(line.trim());
-  if (dateMatch === null) return null;
-  const dateRaw = dateMatch[1] ?? "";
+function buildBankRow(line: string, state: ParseState): ExtractedRow | null {
+  const matched = matchDatePrefix(line);
+  if (matched === null) return null;
+  const iso = resolveBankDate(matched, state.dates);
+  const dateRaw = iso ?? matched.raw;
   const tokens = findMoneyTokens(line);
   if (tokens.length === 0) return null;
   const assigned = assignMoneyByRole(state.roles, tokens, state.runningCents);
-  const description = descriptionFromLine(line, dateRaw, tokens);
+  const description = descriptionFromLine(line.trim(), matched.raw, tokens);
   const cells = state.roles.map((role) => cellForRole(role, dateRaw, description, assigned));
   return rowFromAssigned({
     rowIndex: state.rows.length,
@@ -112,6 +130,7 @@ function buildBankRow(
     assigned,
     cells,
     page: state.page,
+    pending: isPendingOrMemoText(line),
   });
 }
 
@@ -146,6 +165,7 @@ function applyHeaderLine(trimmed: string, state: ParseState): void {
 
 function appendParsedRow(state: ParseState, row: ExtractedRow): void {
   state.rows.push(row);
+  if (row.pending === true) return;
   if (row.balance !== undefined) {
     state.runningCents = parseMoneyToCents(row.balance.toFixed(2));
   }
@@ -174,7 +194,7 @@ export function looksLikeBankStatementText(text: string): boolean {
   const lower = text.toLowerCase();
   const hasBalance = lower.includes("balance");
   const hasFlow = lower.includes("debit") || lower.includes("credit") || lower.includes("withdrawal") || lower.includes("deposit") || lower.includes("amount");
-  return hasBalance && hasFlow && DATE_ANY_RE.test(text);
+  return hasBalance && hasFlow && textHasBankDate(text);
 }
 
 /**
@@ -193,6 +213,7 @@ export function parseBankStatementText(text: string, sourceName: string): Extrac
     closingCents: null,
     runningCents: null,
     page: 1,
+    dates: createDateResolveState(text),
   };
   for (const line of text.split(/\r?\n/)) {
     consumeLine(line, state);

@@ -16,10 +16,11 @@ function emptyCell(): TableCell {
   return { raw: "", value: null, type: "empty" };
 }
 
-function moneyCell(raw: string): TableCell {
+function moneyCell(raw: string, absolute: boolean): TableCell {
   const cents = parseMoneyToCents(raw);
   if (cents === null) return textCell(raw);
-  return { raw, value: centsToDollars(cents), type: "number" };
+  const signed = absolute ? Math.abs(cents) : cents;
+  return { raw, value: centsToDollars(signed), type: "number" };
 }
 
 function dateCell(raw: string): TableCell {
@@ -37,14 +38,16 @@ export function cellForRole(
   if (role === "date") return dateCell(dateRaw);
   if (role === "description") return textCell(description);
   const token = assigned.get(role);
-  return token !== undefined && token !== "" ? moneyCell(token) : emptyCell();
+  if (token === undefined || token === "") return emptyCell();
+  return moneyCell(token, role === "debit" || role === "credit");
 }
 
-function centsField(assigned: Map<BankColumnRole, string>, role: BankColumnRole): number | undefined {
+function centsField(assigned: Map<BankColumnRole, string>, role: BankColumnRole, absolute: boolean): number | undefined {
   const token = assigned.get(role);
   if (token === undefined) return undefined;
   const cents = parseMoneyToCents(token);
-  return cents === null ? undefined : centsToDollars(cents);
+  if (cents === null) return undefined;
+  return centsToDollars(absolute ? Math.abs(cents) : cents);
 }
 
 /** Input for assembling a typed extracted bank-statement row. */
@@ -55,15 +58,16 @@ export interface AssignedRowInput {
   readonly assigned: Map<BankColumnRole, string>;
   readonly cells: TableCell[];
   readonly page: number;
+  readonly pending: boolean;
 }
 
 /** Assembles a typed ExtractedRow from assigned bank-statement fields. */
 export function rowFromAssigned(input: AssignedRowInput): ExtractedRow {
   const iso = normalizeIsoDate(input.dateRaw);
-  const debit = centsField(input.assigned, "debit");
-  const credit = centsField(input.assigned, "credit");
-  const amount = centsField(input.assigned, "amount");
-  const balance = centsField(input.assigned, "balance");
+  const debit = centsField(input.assigned, "debit", true);
+  const credit = centsField(input.assigned, "credit", true);
+  const amount = centsField(input.assigned, "amount", false);
+  const balance = centsField(input.assigned, "balance", false);
   return {
     rowIndex: input.rowIndex,
     cells: input.cells,
@@ -74,5 +78,6 @@ export function rowFromAssigned(input: AssignedRowInput): ExtractedRow {
     ...(credit !== undefined ? { credit } : {}),
     ...(amount !== undefined ? { amount } : {}),
     ...(balance !== undefined ? { balance } : {}),
+    ...(input.pending ? { pending: true } : {}),
   };
 }

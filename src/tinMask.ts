@@ -9,6 +9,8 @@ import type { MaskedTin } from "./taxTypes.js";
 
 const SSN_RE = /\b(\d{3})-?(\d{2})-?(\d{4})\b/;
 const EIN_RE = /\b(\d{2})-?(\d{7})\b/;
+const MASKED_SSN_RE = /\*{3}-\*{2}-(\d{4})\b/;
+const MASKED_EIN_RE = /\*{2}-\*{3}(\d{4})\b/;
 const DIGITS_ONLY = /\D/g;
 const LABELED_SLICE_LEN = 80;
 
@@ -57,6 +59,18 @@ export function maskEinValue(raw: string): MaskedTin | null {
   return { kind: "ein", masked: maskEin(d), valid: isValidEin(d) };
 }
 
+function preserveMaskedSsn(text: string): MaskedTin | undefined {
+  const m = MASKED_SSN_RE.exec(text);
+  if (m === null || m[1] === undefined) return undefined;
+  return { kind: "ssn", masked: `***-**-${m[1]}`, valid: m[1] !== "0000" };
+}
+
+function preserveMaskedEin(text: string): MaskedTin | undefined {
+  const m = MASKED_EIN_RE.exec(text);
+  if (m === null || m[1] === undefined) return undefined;
+  return { kind: "ein", masked: `**-***${m[1]}`, valid: m[1] !== "0000" };
+}
+
 function labeledSlice(text: string, labels: readonly string[]): string | null {
   const lower = text.toLowerCase();
   for (const label of labels) {
@@ -72,6 +86,8 @@ function labeledSlice(text: string, labels: readonly string[]): string | null {
 export function findMaskedSsn(text: string): MaskedTin | undefined {
   const labeled = labeledSlice(text, ["ssn", "social security", "recipient tin", "employee"]);
   const source = labeled ?? text;
+  const preserved = preserveMaskedSsn(source) ?? preserveMaskedSsn(text);
+  if (preserved !== undefined) return preserved;
   const m = SSN_RE.exec(source) ?? SSN_RE.exec(text);
   if (m === null) return undefined;
   return maskSsnValue(m[0]) ?? undefined;
@@ -81,6 +97,8 @@ export function findMaskedSsn(text: string): MaskedTin | undefined {
 export function findMaskedEin(text: string): MaskedTin | undefined {
   const labeled = labeledSlice(text, ["ein", "employer identification", "payer tin", "federal id"]);
   const source = labeled ?? text;
+  const preserved = preserveMaskedEin(source) ?? preserveMaskedEin(text);
+  if (preserved !== undefined) return preserved;
   const m = EIN_RE.exec(source) ?? EIN_RE.exec(text);
   if (m === null) return undefined;
   return maskEinValue(m[0]) ?? undefined;

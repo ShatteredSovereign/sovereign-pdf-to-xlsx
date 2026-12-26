@@ -6,6 +6,8 @@
 import { centsToDollars } from "./moneyCents.js";
 import { detectTaxFormKind } from "./taxDetect.js";
 import { parse1099 } from "./tax1099.js";
+import { parse1099B } from "./tax1099b.js";
+import { withTaxFormFlags } from "./taxFlags.js";
 import { parseK1 } from "./taxK1.js";
 import { parseW2 } from "./taxW2.js";
 import type { ParsedTaxForm, TaxFormBox } from "./taxTypes.js";
@@ -13,6 +15,7 @@ import type { ExtractedDocument, ExtractedRow, ExtractedTable, TableCell } from 
 
 function parseByKind(text: string, kind: ParsedTaxForm["kind"]): ParsedTaxForm {
   if (kind === "w2") return parseW2(text);
+  if (kind === "1099-b") return parse1099B(text);
   if (kind === "k1-1065" || kind === "k1-1120s") return parseK1(text, kind);
   return parse1099(text, kind);
 }
@@ -22,7 +25,7 @@ function parseByKind(text: string, kind: ParsedTaxForm["kind"]): ParsedTaxForm {
  */
 export function parseTaxForm(text: string): ParsedTaxForm | null {
   const kind = detectTaxFormKind(text);
-  return kind === null ? null : parseByKind(text, kind);
+  return kind === null ? null : withTaxFormFlags(parseByKind(text, kind));
 }
 
 function textCell(raw: string): TableCell {
@@ -45,6 +48,10 @@ function boxRow(box: TaxFormBox, rowIndex: number): ExtractedRow {
   };
 }
 
+function taxFlagCodes(form: ParsedTaxForm): string {
+  return (form.flags ?? []).map((f) => f.code).join(",");
+}
+
 function identityRows(form: ParsedTaxForm, start: number): ExtractedRow[] {
   const pairs: readonly (readonly [string, string])[] = [
     ["kind", form.kind],
@@ -53,6 +60,7 @@ function identityRows(form: ParsedTaxForm, start: number): ExtractedRow[] {
     ["recipientName", form.recipientName ?? ""],
     ["payerTin", form.payerTin?.masked ?? ""],
     ["recipientTin", form.recipientTin?.masked ?? ""],
+    ["flags", taxFlagCodes(form)],
   ];
   return pairs.map(([label, value], idx) => ({
     rowIndex: start + idx,

@@ -98,12 +98,14 @@ export {
 export { parseBankStatementText, looksLikeBankStatementText } from "./bankParse.js";
 export { stitchBankStatementDocument } from "./bankStitch.js";
 export { reconcileBankStatement, reconcileBankStatementTable } from "./bankReconcile.js";
-export type { BankReconciliation, PeriodTieOut, RunningBalanceCheck } from "./bankTypes.js";
+export type { BankReconciliation, DuplicateTransaction, PeriodTieOut, RunningBalanceCheck } from "./bankTypes.js";
+export { parseTableOrStatement } from "./textIntake.js";
+export { RECONCILIATION_MISMATCH } from "./bankReconcile.js";
 export { prepareFinancialDocument } from "./documentPrep.js";
 export { parseTaxForm, taxFormToDocument } from "./taxForms.js";
 export { detectTaxFormKind } from "./taxDetect.js";
 export { isValidEin, isValidSsn, maskEinValue, maskSsnValue } from "./tinMask.js";
-export type { MaskedTin, ParsedTaxForm, TaxFormBox, TaxFormKind } from "./taxTypes.js";
+export type { MaskedTin, ParsedTaxForm, TaxFormBox, TaxFormFlag, TaxFormKind } from "./taxTypes.js";
 export { checkUpdate, isNewerVersion } from "./checkUpdate.js";
 export type { CheckUpdateOptions } from "./checkUpdate.js";
 export { buildFeedbackUrl, NEW_ISSUE_URL, redactText } from "./feedback.js";

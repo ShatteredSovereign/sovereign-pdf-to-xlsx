@@ -20,11 +20,51 @@ function isEmptyMoneyToken(trimmed: string): boolean {
   return trimmed === "" || trimmed === "-" || trimmed === "--";
 }
 
-function stripMoneyDecorations(raw: string): { negative: boolean; core: string } {
+function isLetterChar(ch: string | undefined): boolean {
+  if (ch === undefined) return false;
+  const lower = ch.toLowerCase();
+  return lower >= "a" && lower <= "z";
+}
+
+function stripDrCrSuffix(raw: string): { text: string; debit: boolean; credit: boolean } {
   const trimmed = raw.trim();
-  const paren = trimmed.startsWith("(") && trimmed.endsWith(")");
-  const unsigned = paren ? trimmed.slice(1, -1) : trimmed;
-  const negative = paren || unsigned.startsWith("-");
+  if (trimmed.length < 3) return { text: trimmed, debit: false, credit: false };
+  const suffix = trimmed.slice(-2).toUpperCase();
+  const before = trimmed[trimmed.length - 3];
+  if (suffix !== "DR" && suffix !== "CR") return { text: trimmed, debit: false, credit: false };
+  if (isLetterChar(before) && before !== " ") return { text: trimmed, debit: false, credit: false };
+  return {
+    text: trimmed.slice(0, -2).trim(),
+    debit: suffix === "DR",
+    credit: suffix === "CR",
+  };
+}
+
+function stripTrailingMinus(raw: string): { text: string; negative: boolean } {
+  const trimmed = raw.trim();
+  if (trimmed.length > 1 && trimmed.endsWith("-")) {
+    return { text: trimmed.slice(0, -1).trim(), negative: true };
+  }
+  return { text: trimmed, negative: false };
+}
+
+function resolveNegative(
+  paren: boolean,
+  trailingNeg: boolean,
+  leadingNeg: boolean,
+  signed: { debit: boolean; credit: boolean },
+): boolean {
+  if (paren || trailingNeg || leadingNeg || signed.debit) return true;
+  return false;
+}
+
+function stripMoneyDecorations(raw: string): { negative: boolean; core: string } {
+  const signed = stripDrCrSuffix(raw);
+  const trailing = stripTrailingMinus(signed.text);
+  const paren = trailing.text.startsWith("(") && trailing.text.endsWith(")");
+  const unsigned = paren ? trailing.text.slice(1, -1) : trailing.text;
+  const leadingNeg = unsigned.startsWith("-");
+  const negative = resolveNegative(paren, trailing.negative, leadingNeg, signed);
   const core = unsigned.replace(/[$€£¥,\s+]/g, "").replace(/^-/, "");
   return { negative, core };
 }

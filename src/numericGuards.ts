@@ -3,6 +3,7 @@
  *
  * @packageDocumentation
  */
+import { parseMoneyToCents } from "./moneyCents.js";
 import type { ExtractedRow, ExtractedTable } from "./types.js";
 
 const NUMERIC_HEADER_HINTS: readonly string[] = [
@@ -22,9 +23,7 @@ export function isNonNumericMoneyToken(raw: string): boolean {
   if (trimmed === "" || trimmed === "-" || trimmed === "--") {
     return false;
   }
-  const core = trimmed.startsWith("(") && trimmed.endsWith(")") ? trimmed.slice(1, -1) : trimmed;
-  const stripped = core.replace(/[$€£¥,\s]/g, "");
-  return !/^[+-]?\d+(?:\.\d+)?$/.test(stripped);
+  return parseMoneyToCents(trimmed) === null;
 }
 
 /**

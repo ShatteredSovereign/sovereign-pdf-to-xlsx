@@ -3,6 +3,7 @@
  *
  * @packageDocumentation
  */
+import { isPendingOrMemoRow } from "./bankPending.js";
 import { addCents, centsToDollars, numberToCents } from "./moneyCents.js";
 import { centsDelta, exceedsTolerance, pushFlag, rowDelta, type VerifyContext } from "./verifierMath.js";
 import type { ExtractedRow, ExtractedTable } from "./types.js";
@@ -91,6 +92,7 @@ function checkClosingBalance(
 export function checkRunningBalances(table: ExtractedTable, ctx: VerifyContext): void {
   let priorBalance: number | undefined = table.openingBalance;
   for (const row of table.rows) {
+    if (isPendingOrMemoRow(row)) continue;
     priorBalance = verifySingleRowBalance(table, row, priorBalance, ctx);
   }
   checkClosingBalance(table, priorBalance, ctx);
