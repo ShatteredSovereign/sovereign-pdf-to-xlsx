@@ -5,6 +5,15 @@ All notable changes to `sovereign-pdf-to-xlsx` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Fail closed on unknown CLI flags and missing flag values for `convert`, `verify`, and `feedback` (FM-001).
+- Parse RFC 4180 quoted newlines, reject unclosed quotes and ragged/truncated CSV/TSV rows, and reject empty table inputs (FM-007).
+- Reject empty, NUL-bearing, PDF, and ZIP/OOXML payloads presented as `.csv`/`.tsv`/`.json` (FM-027).
+- Flag non-finite and non-numeric money cells instead of reporting fidelity 100 (FM-029).
+- Reject incomplete descriptor reads instead of silently converting a short buffer (FM-007).
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

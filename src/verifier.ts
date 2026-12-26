@@ -6,20 +6,9 @@
  *
  * @packageDocumentation
  */
-import {
-  DEFAULT_MIN_CONFIDENCE,
-  DEFAULT_PENNY_TOLERANCE,
-  ERROR_FLAG_PENALTY,
-  MAX_FIDELITY_SCORE,
-  WARNING_FLAG_PENALTY,
-} from "./constants.js";
-import type {
-  ExtractedDocument,
-  ExtractedRow,
-  ExtractedTable,
-  MathVerificationResult,
-  ReviewFlag,
-} from "./types.js";
+import { DEFAULT_MIN_CONFIDENCE, DEFAULT_PENNY_TOLERANCE, ERROR_FLAG_PENALTY, MAX_FIDELITY_SCORE, WARNING_FLAG_PENALTY } from "./constants.js";
+import { findNonNumericMoneyCells, rowHasNonFiniteNumber } from "./numericGuards.js";
+import type { ExtractedDocument, ExtractedRow, ExtractedTable, MathVerificationResult, ReviewFlag } from "./types.js";
 
 const CENTS_SCALE = 100;
 const FLAG_ID_DIGITS = 3;
@@ -72,6 +61,34 @@ function rowDelta(row: ExtractedRow): number | null {
 function pushFlag(ctx: VerifyContext, flag: Omit<ReviewFlag, "id">): void {
   ctx.nextFlagId += 1;
   ctx.flags.push({ id: `FLAG-${String(ctx.nextFlagId).padStart(FLAG_ID_DIGITS, "0")}`, ...flag });
+}
+
+function checkNonFiniteNumbers(table: ExtractedTable, row: ExtractedRow, ctx: VerifyContext): void {
+  if (!rowHasNonFiniteNumber(row)) {
+    return;
+  }
+  pushFlag(ctx, {
+    code: "NON_FINITE_VALUE",
+    severity: "error",
+    tableId: table.id,
+    rowIndex: row.rowIndex,
+    message: `Row ${row.rowIndex} contains a non-finite numeric value (NaN or Infinity).`,
+    ...(row.citation !== undefined ? { citation: row.citation } : {}),
+  });
+}
+
+function checkNonNumericMoneyCells(table: ExtractedTable, row: ExtractedRow, ctx: VerifyContext): void {
+  for (const hit of findNonNumericMoneyCells(table, row)) {
+    pushFlag(ctx, {
+      code: "NON_NUMERIC_VALUE",
+      severity: "error",
+      tableId: table.id,
+      rowIndex: row.rowIndex,
+      column: hit.column,
+      message: `Row ${row.rowIndex} column "${hit.column}" is not a finite numeric amount (${hit.raw}).`,
+      ...(row.citation !== undefined ? { citation: row.citation } : {}),
+    });
+  }
 }
 
 function checkRowConfidence(table: ExtractedTable, row: ExtractedRow, ctx: VerifyContext): void {
@@ -266,6 +283,8 @@ export function verifyDocumentMath(
     for (const row of table.rows) {
       ctx.checkedRows += 1;
       checkRowConfidence(table, row, ctx);
+      checkNonFiniteNumbers(table, row, ctx);
+      checkNonNumericMoneyCells(table, row, ctx);
       checkLineItemMath(table, row, ctx);
     }
     checkRunningBalances(table, ctx);

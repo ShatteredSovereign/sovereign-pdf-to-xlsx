@@ -14,6 +14,7 @@ import {
 } from "./airgap.js";
 import { DEFAULT_MAX_INPUT_BYTES } from "./constants.js";
 import { escalateFlaggedRows } from "./escalation.js";
+import { assertSupportedTableBytes } from "./csvRecords.js";
 import { getUnsupportedInputHint, parseCsvTables, parseJsonDocument } from "./parser.js";
 import { sanitizeUntrustedDocument } from "./sanitizer.js";
 import { verifyDocumentMath } from "./verifier.js";
@@ -106,11 +107,23 @@ async function parseFileBytes(
   if (options.extractor !== undefined && options.extractor.supports(ext)) {
     return options.extractor.extract(rawBytes, fileName);
   }
+  return parseBuiltInTableBytes(rawBytes, fileName, ext);
+}
+
+function parseBuiltInTableBytes(rawBytes: Uint8Array, fileName: string, ext: string): ExtractedDocument {
+  if (ext !== ".json" && ext !== ".csv" && ext !== ".tsv") {
+    throw new Error(`Unsupported input format "${ext || "(none)"}". ${getUnsupportedInputHint(ext)}`);
+  }
+  assertSupportedTableBytes(rawBytes, fileName);
   const text = new TextDecoder("utf-8").decode(rawBytes);
   if (ext === ".json") return parseJsonDocument(text, fileName);
-  if (ext === ".csv") return parseCsvTables(text, fileName, ",");
-  if (ext === ".tsv") return parseCsvTables(text, fileName, "\t");
-  throw new Error(`Unsupported input format "${ext || "(none)"}". ${getUnsupportedInputHint(ext)}`);
+  return parseCsvTables(text, fileName, ext === ".tsv" ? "\t" : ",");
+}
+
+function assertDocumentHasRows(doc: ExtractedDocument): void {
+  if (!doc.tables.some((table) => table.rows.length > 0)) {
+    throw new Error(`Input file "${doc.sourceName}" contains no extractable table rows.`);
+  }
 }
 
 function defaultOutputName(inputFileName: string): string {
@@ -140,6 +153,9 @@ async function readDescriptorBounded(filePath: string, maxBytes: number): Promis
     }
     const buf = Buffer.allocUnsafe(stat.size);
     const { bytesRead } = await fh.read(buf, 0, stat.size, 0);
+    if (bytesRead !== stat.size) {
+      throw new Error(`Incomplete read of input file (${bytesRead} of ${stat.size} bytes).`);
+    }
     return new Uint8Array(buf.subarray(0, bytesRead));
   } finally {
     await fh.close();
@@ -187,6 +203,10 @@ export async function convertFileInAirgap(
 ): Promise<PipelineResult> {
   const { bytes, baseName } = await readAirgappedInput(inputFile, options.airgap);
   const parsed = await parseFileBytes(bytes, baseName, options);
+  const ext = path.extname(baseName).toLowerCase();
+  if (options.extractor === undefined || !options.extractor.supports(ext)) {
+    assertDocumentHasRows(parsed);
+  }
   const result = await runPipeline(parsed, options);
 
   const outFileName = options.outputFileName ?? defaultOutputName(baseName);

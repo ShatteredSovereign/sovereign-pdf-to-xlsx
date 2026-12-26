@@ -1,6 +1,6 @@
 # Architecture
 
-`sovereign-pdf-to-xlsx` is organized as a strict acyclic 19-module graph with zero runtime dependencies and zero implicit `process.env` reads in library code.
+`sovereign-pdf-to-xlsx` is organized as a strict acyclic module graph with zero runtime dependencies and zero implicit `process.env` reads in library code.
 
 ## Module Dependency Graph
 
@@ -8,8 +8,10 @@
 src/types.ts                  (pure TypeScript contracts)
   <- src/constants.ts         (named limits, sanitizer tables, sibling hints)
     <- src/normalizers.ts     (accounting money/date normalizers & sibling hints)
+      <- src/csvRecords.ts    (RFC 4180 CSV/TSV records + PDF/ZIP/empty intake guards)
       <- src/parser.ts        (CSV/TSV/JSON table parsers with prototype-key guard)
     <- src/sanitizer.ts       (zero-LLM Trojan Source / prompt-injection / formula sanitizer)
+    <- src/numericGuards.ts   (non-finite and non-numeric money-cell guards)
     <- src/airgap.ts          (realpath intake/output containment + loopback/BYOK URL lock)
     <- src/verifier.ts        (running balance, column total, line-item math verifier)
     <- src/httpClient.ts      (bounded native fetch with AbortController, no redirects, byte cap)

@@ -87,6 +87,18 @@ describe("CLI, checkUpdate, and feedback", () => {
 
       const verNoArgs = makeIo();
       expect((await runCli(["verify"], verNoArgs.io)).exitCode).toBe(2);
+
+      const unkFlag = makeIo();
+      expect((await runCli(["convert", "bank.csv", "--intake-dir", intake, "--output-dir", out, "--not-a-real-flag"], unkFlag.io)).exitCode).toBe(2);
+      expect(unkFlag.getErr()).toContain("Unknown option");
+
+      const missingOut = makeIo();
+      expect((await runCli(["convert", "bank.csv", "--intake-dir", intake, "--output-dir", out, "--out"], missingOut.io)).exitCode).toBe(2);
+      expect(missingOut.getErr()).toContain("Missing value");
+
+      const helpConv = makeIo();
+      expect((await runCli(["convert", "--help"], helpConv.io)).exitCode).toBe(0);
+      expect(helpConv.getOut()).toContain("Usage:");
     } finally {
       await fs.rm(tmp, { recursive: true, force: true });
     }
@@ -154,6 +166,10 @@ describe("CLI, checkUpdate, and feedback", () => {
     const bugCli = makeIo();
     expect((await runCli(["feedback", "--bug", "--logs", "token=secret123456"], bugCli.io)).exitCode).toBe(0);
     expect(bugCli.getOut()).toContain("Star on GitHub:");
+
+    const helpFb = makeIo();
+    expect((await runCli(["feedback", "--help"], helpFb.io)).exitCode).toBe(0);
+    expect(helpFb.getOut()).toContain("Usage:");
   });
 
   it("covers CLI convert error, verify strict failure, and check-update text output", async () => {
@@ -194,6 +210,15 @@ describe("CLI, checkUpdate, and feedback", () => {
       await fs.writeFile(tsv, "Date\tDescription\tAmount\nnot-a-date\t\t10\n");
       const tsvIo = makeIo();
       expect((await runCli(["verify", tsv], tsvIo.io)).exitCode).toBe(0);
+
+      const empty = path.join(tmp, "empty.csv");
+      await fs.writeFile(empty, "");
+      const emptyIo = makeIo();
+      expect((await runCli(["verify", empty], emptyIo.io)).exitCode).toBe(1);
+      expect(emptyIo.getErr()).toContain("empty");
+
+      const unkVerify = makeIo();
+      expect((await runCli(["verify", tsv, "--not-a-real-flag"], unkVerify.io)).exitCode).toBe(2);
     } finally {
       await fs.rm(tmp, { recursive: true, force: true });
     }

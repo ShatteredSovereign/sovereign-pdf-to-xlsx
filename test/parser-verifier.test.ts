@@ -47,6 +47,14 @@ describe("parser and normalizers", () => {
 
     const empty = parseCsvTables("   \n", "empty.csv");
     expect(empty.tables).toHaveLength(0);
+
+    const quoted = parseCsvTables('Date,Description,Amount\n2026-12-01,"line1\nline2",10.00\n', "qnl.csv");
+    expect(quoted.tables[0]?.rows).toHaveLength(1);
+    expect(quoted.tables[0]?.rows[0]?.description).toBe("line1\nline2");
+    expect(quoted.tables[0]?.rows[0]?.amount).toBe(10);
+
+    expect(() => parseCsvTables('Date,Description,Amount\n2026-12-01,"unterminated,10.00\n', "bad.csv")).toThrow(/Unclosed/);
+    expect(() => parseCsvTables("Date,Description,Amount,Balance\n2026-12-02,Cloud Hos\n", "trunc.csv")).toThrow(/truncated or ragged/);
   });
 
   it("parses JSON tables and sovereign-pdf-extract pages payloads, rejecting prototype keys", () => {
@@ -66,6 +74,13 @@ describe("parser and normalizers", () => {
     expect(() => parseJsonDocument('{"__proto__":{"polluted":true},"tables":[]}', "bad.json")).toThrow(/prototype/);
     expect(() => parseJsonDocument("[]", "arr.json")).toThrow(/object/);
     expect(() => parseJsonDocument("{}", "empty.json")).toThrow(/tables/);
+    expect(() => parseJsonDocument('{"tables":[{}]}', "shape.json")).toThrow(/headers and rows/);
+    expect(() =>
+      parseJsonDocument('{"tables":[{"id":"t1","title":"T","headers":["Amount"],"rows":[{"rowIndex":0}]}]}', "nocells.json"),
+    ).toThrow(/cells array/);
+    expect(() =>
+      parseJsonDocument('{"tables":[{"id":"t1","title":"T","headers":["Amount"],"rows":[{"rowIndex":0,"amount":1e309,"cells":[]}]}]}', "inf.json"),
+    ).toThrow(/finite/);
   });
 
   it("returns neutral sibling diagnostic cross-hints for unsupported extensions", () => {

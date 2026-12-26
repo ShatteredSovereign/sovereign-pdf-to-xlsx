@@ -68,6 +68,7 @@ export {
   validateAirgapDirectories,
   validateInferenceEndpoint,
 } from "./airgap.js";
+export { assertSupportedTableBytes } from "./csvRecords.js";
 export {
   getUnsupportedInputHint,
   normalizeIsoDate,

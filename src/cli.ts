@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { handleUpdateCommand } from "./updateCommand.js";
 import { PACKAGE_NAME, PACKAGE_VERSION, REPO_URL } from "./constants.js";
 import { buildFeedbackUrl } from "./feedback.js";
+import { assertSupportedTableBytes } from "./csvRecords.js";
 import { getUnsupportedInputHint, parseCsvTables, parseJsonDocument } from "./parser.js";
 import { convertFileInAirgap } from "./pipeline.js";
 import { sanitizeUntrustedDocument } from "./sanitizer.js";
@@ -20,6 +21,7 @@ interface ParsedFlags {
   readonly positionals: readonly string[];
   readonly values: ReadonlyMap<string, string>;
   readonly booleans: ReadonlySet<string>;
+  readonly error?: string;
 }
 
 const VALUE_FLAGS: ReadonlySet<string> = new Set([
@@ -35,17 +37,19 @@ interface ArgParseState {
   readonly positionals: string[];
   readonly values: Map<string, string>;
   readonly booleans: Set<string>;
+  error?: string;
 }
 
 function consumeArgToken(argv: readonly string[], idx: number, st: ArgParseState): number {
   const token = argv[idx] ?? "";
   if (VALUE_FLAGS.has(token)) {
     const next = argv[idx + 1];
-    if (next !== undefined) {
-      st.values.set(token, next);
-      return idx + 1;
+    if (next === undefined || next.startsWith("--")) {
+      st.error = `Missing value for ${token}.`;
+      return idx;
     }
-    return idx;
+    st.values.set(token, next);
+    return idx + 1;
   }
   if (token.startsWith("--") || token === "-h" || token === "-v") {
     st.booleans.add(token);
@@ -60,7 +64,45 @@ function parseArgs(argv: readonly string[]): ParsedFlags {
   for (let i = 0; i < argv.length; i += 1) {
     i = consumeArgToken(argv, i, st);
   }
-  return st;
+  return st.error === undefined ? st : { ...st, error: st.error };
+}
+
+const CONVERT_FLAGS: ReadonlySet<string> = new Set(["--intake-dir", "--output-dir", "--out", "--local-only", "--strict", "--json", "--help", "-h"]);
+const VERIFY_FLAGS: ReadonlySet<string> = new Set(["--strict", "--json", "--help", "-h"]);
+const FEEDBACK_FLAGS: ReadonlySet<string> = new Set(["--bug", "--feature", "--title", "--summary", "--logs", "--json", "--help", "-h"]);
+
+function unknownFlagError(flags: ParsedFlags, allowed: ReadonlySet<string>, command: string): string | undefined {
+  if (flags.error !== undefined) {
+    return flags.error;
+  }
+  for (const flag of [...flags.booleans, ...flags.values.keys()]) {
+    if (!allowed.has(flag)) {
+      return `Unknown option for ${command}: ${flag}`;
+    }
+  }
+  return undefined;
+}
+
+function wantsHelp(flags: ParsedFlags): boolean {
+  return flags.booleans.has("--help") || flags.booleans.has("-h");
+}
+
+function rejectInvalidFlags(
+  flags: ParsedFlags,
+  allowed: ReadonlySet<string>,
+  command: string,
+  io: CliIo,
+): CliResult | undefined {
+  if (wantsHelp(flags)) {
+    io.stdout(formatHelp(io));
+    return { exitCode: 0 };
+  }
+  const flagErr = unknownFlagError(flags, allowed, command);
+  if (flagErr !== undefined) {
+    io.stderr(`${flagErr}\n`);
+    return { exitCode: 2 };
+  }
+  return undefined;
 }
 
 function formatHelp(io: CliIo): string {
@@ -116,6 +158,10 @@ function resolveStrictExit(flags: ParsedFlags, quarantined: boolean, passed: boo
 }
 
 async function handleConvert(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
+  const rejected = rejectInvalidFlags(flags, CONVERT_FLAGS, "convert", io);
+  if (rejected !== undefined) {
+    return rejected;
+  }
   const inputFile = flags.positionals[0];
   const intakeDir = flags.values.get("--intake-dir");
   const outputDir = flags.values.get("--output-dir");
@@ -143,9 +189,10 @@ async function loadDocumentForVerify(filePath: string): Promise<ExtractedDocumen
   if (ext !== ".json" && ext !== ".csv" && ext !== ".tsv") {
     throw new Error(`Unsupported input format "${ext || "(none)"}". ${getUnsupportedInputHint(ext)}`);
   }
-  const text = await fs.readFile(filePath, "utf-8");
-  if (ext === ".json") return parseJsonDocument(text, base);
-  return parseCsvTables(text, base, ext === ".tsv" ? "\t" : ",");
+  const bytes = new Uint8Array(await fs.readFile(filePath));
+  assertSupportedTableBytes(bytes, filePath);
+  const text = new TextDecoder("utf-8").decode(bytes);
+  return ext === ".json" ? parseJsonDocument(text, base) : parseCsvTables(text, base, ext === ".tsv" ? "\t" : ",");
 }
 
 interface VerifyOutputData {
@@ -175,6 +222,10 @@ function printVerifyOutput(data: VerifyOutputData, io: CliIo): void {
 }
 
 async function handleVerify(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
+  const rejected = rejectInvalidFlags(flags, VERIFY_FLAGS, "verify", io);
+  if (rejected !== undefined) {
+    return rejected;
+  }
   const filePath = flags.positionals[0];
   if (filePath === undefined) {
     io.stderr("Usage: sovereign-pdf-to-xlsx verify <file> [--strict] [--json]\n");
@@ -193,6 +244,10 @@ async function handleVerify(flags: ParsedFlags, io: CliIo): Promise<CliResult> {
 }
 
 function handleFeedback(flags: ParsedFlags, io: CliIo): CliResult {
+  const rejected = rejectInvalidFlags(flags, FEEDBACK_FLAGS, "feedback", io);
+  if (rejected !== undefined) {
+    return rejected;
+  }
   const isFeature = flags.booleans.has("--feature");
   const title = flags.values.get("--title");
   const summary = flags.values.get("--summary");
