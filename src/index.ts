@@ -116,8 +116,24 @@ export type {
 } from "./taxTypes.js";
 export { INVALID_CALENDAR_DATE } from "./calendarDates.js";
 export { RECONCILIATION_INCOMPLETE } from "./reconcileGate.js";
-export { checkUpdate, isNewerVersion } from "./checkUpdate.js";
+export { checkUpdate, compareSemver, isNewerVersion } from "./checkUpdate.js";
 export type { CheckUpdateOptions } from "./checkUpdate.js";
+export { parseChangelogMarkdown, parseGitHubReleases, normalizeVersion } from "./changelogParse.js";
+export type { ChangelogGroup, ChangelogRelease, GitHubReleaseLike } from "./changelogParse.js";
+export { changelogDeltaHasNotes, computeChangelogDelta } from "./changelogDelta.js";
+export type { ChangelogDelta } from "./changelogDelta.js";
+export { formatChangelogDelta } from "./changelogFormat.js";
+export type { ChangelogDeltaFormat, FormatChangelogDeltaOptions } from "./changelogFormat.js";
+export { readLocalChangelogMarkdown } from "./changelogLoad.js";
+export {
+  isVaultPath,
+  markVersionSeen,
+  readLastSeenVersion,
+  resolveWhatsNewStatePath,
+  shouldShowWhatsNew,
+} from "./whatsNewState.js";
+export type { WhatsNewStateFile } from "./whatsNewState.js";
+export { handleWhatsNewCommand } from "./whatsNewCommand.js";
 export { buildFeedbackUrl, NEW_ISSUE_URL, redactText } from "./feedback.js";
 export {
   BUILD_AGE_HINT_DAYS,

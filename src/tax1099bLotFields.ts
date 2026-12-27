@@ -8,7 +8,10 @@ import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
 import { formatIsoDate, normalizeIsoDate } from "./normalizers.js";
 import { applyLotMoney, assignPositionalMoney, inlineLotCutIndex } from "./tax1099bLotMoney.js";
+import { isSummaryLine } from "./tax1099bSummary.js";
 import type { Tax1099BLot } from "./taxTypes.js";
+
+export { isSummaryLine };
 
 /** Mutable draft of one 1099-B lot while lines are scanned. */
 export interface LotDraft {
@@ -33,12 +36,6 @@ export interface SectionState {
 /** True when a line contains a case-insensitive needle. */
 export function lineHas(line: string, needle: string): boolean {
   return line.toLowerCase().includes(needle);
-}
-
-/** True when a line reports a statement total or summary. */
-export function isSummaryLine(line: string): boolean {
-  const lower = line.toLowerCase();
-  return lower.includes("total") || lower.includes("summary");
 }
 
 /** True when a line starts a labeled 1099-B lot block. */

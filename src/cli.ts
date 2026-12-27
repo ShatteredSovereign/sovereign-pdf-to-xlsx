@@ -1,11 +1,12 @@
 /**
  * CLI command dispatcher for sovereign-pdf-to-xlsx.
  *
- * Subcommands: convert, verify, check-update, update, feedback, --help, --version.
+ * Subcommands: convert, verify, check-update, update, whats-new, feedback, --help, --version.
  *
  * @packageDocumentation
  */
 import { handleUpdateCommand } from "./updateCommand.js";
+import { handleWhatsNewCommand } from "./whatsNewCommand.js";
 import { PACKAGE_NAME, PACKAGE_VERSION, REPO_URL } from "./constants.js";
 import { buildFeedbackUrl } from "./feedback.js";
 import { convertFileInAirgap } from "./pipeline.js";
@@ -111,6 +112,7 @@ function formatHelp(io: CliIo): string {
     `  ${PACKAGE_NAME} verify <file> [--strict] [--json] [--allow-reconciliation-mismatch]`,
     `  ${PACKAGE_NAME} check-update [--apply] [--dry-run] [--json]`,
     `  ${PACKAGE_NAME} update [--dry-run] [--json]`,
+    `  ${PACKAGE_NAME} whats-new [--all] [--peek] [--json]`,
     `  ${PACKAGE_NAME} feedback [--bug | --feature] [--title <text>] [--summary <text>] [--logs <text>] [--json]`,
     "",
     "Options:",
@@ -243,6 +245,19 @@ function isHelpCmd(cmd: string | undefined): boolean {
   return cmd === undefined || cmd === "--help" || cmd === "-h" || cmd === "help";
 }
 
+async function dispatchCommand(cmd: string, argv: readonly string[], io: CliIo): Promise<CliResult> {
+  if (cmd === "check-update" || cmd === "update") {
+    return handleUpdateCommand(cmd, argv.slice(1), io);
+  }
+  if (cmd === "whats-new") return handleWhatsNewCommand(argv.slice(1), io);
+  const handler = COMMAND_HANDLERS.get(cmd);
+  if (handler === undefined) {
+    io.stderr(`Unknown command: "${cmd}". Run "${PACKAGE_NAME} --help" for usage.\n`);
+    return { exitCode: 2 };
+  }
+  return handler(parseArgs(argv.slice(1)), io);
+}
+
 /**
  * Runs the sovereign-pdf-to-xlsx CLI with injectable I/O streams.
  */
@@ -256,13 +271,5 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<CliRes
     io.stdout(`${PACKAGE_VERSION}\n`);
     return { exitCode: 0 };
   }
-  if (cmd === "check-update" || cmd === "update") {
-    return handleUpdateCommand(cmd, argv.slice(1), io);
-  }
-  const handler = COMMAND_HANDLERS.get(cmd ?? "");
-  if (handler === undefined) {
-    io.stderr(`Unknown command: "${cmd}". Run "${PACKAGE_NAME} --help" for usage.\n`);
-    return { exitCode: 2 };
-  }
-  return handler(parseArgs(argv.slice(1)), io);
+  return dispatchCommand(cmd ?? "", argv, io);
 }

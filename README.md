@@ -63,6 +63,10 @@ sovereign-pdf-to-xlsx verify ./intake/statement.json --strict --json
 sovereign-pdf-to-xlsx check-update
 sovereign-pdf-to-xlsx update --dry-run
 
+# Local What's New notes from CHANGELOG.md (user-initiated, zero network calls)
+sovereign-pdf-to-xlsx whats-new
+sovereign-pdf-to-xlsx whats-new --all
+
 # Generate a redacted GitHub bug or feature URL
 sovereign-pdf-to-xlsx feedback --bug --title "Balance check question"
 ```

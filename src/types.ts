@@ -491,6 +491,16 @@ export interface CliIo {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Optional package-manager command runner override for testing updates. */
   readonly commandRunner?: (file: string, args: readonly string[]) => { readonly status: number; readonly stdout: string; readonly stderr: string };
+  /** Optional working directory used to locate a local CHANGELOG.md. */
+  readonly cwd?: string;
+  /** Optional home directory used to resolve the What's New state path. */
+  readonly homedir?: string;
+  /** Optional injected CHANGELOG.md markdown for offline What's New output. */
+  readonly changelogMarkdown?: string;
+  /** Optional caller-supplied GitHub Release objects for changelog deltas. */
+  readonly changelogReleases?: readonly unknown[];
+  /** Optional What's New state file path override. */
+  readonly statePath?: string;
 }
 
 /** Result returned by runCli. */
