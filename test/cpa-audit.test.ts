@@ -170,6 +170,7 @@ describe("P0 tax form completeness", () => {
     expect(form?.boxes.find((b) => b.box === "1e")?.amountCents).toBe(80000);
     expect(form?.boxes.find((b) => b.box === "1g")?.amountCents).toBe(2500);
     expect(form?.boxes.find((b) => b.box === "2")?.text).toBe("short-term");
+    expect(form?.lots?.[0]?.term).toBe("short-term");
     expect(form?.recipientTin?.masked).toBe("***-**-2222");
   });
 

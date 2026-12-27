@@ -73,6 +73,42 @@ function cloneState(state: SectionState): SectionState {
   return next;
 }
 
+function fillsUnset<T>(prev: T | undefined, next: T | undefined): boolean {
+  return prev === undefined && next !== undefined;
+}
+
+function keepsKnown<T>(prev: T | undefined, next: T | undefined): boolean {
+  return prev === undefined || next === prev;
+}
+
+function isLateSectionFill(state: SectionState, next: SectionState): boolean {
+  const filled = fillsUnset(state.term, next.term) || fillsUnset(state.covered, next.covered);
+  return filled && keepsKnown(state.term, next.term) && keepsKnown(state.covered, next.covered);
+}
+
+function inheritLotContext(lot: Tax1099BLot, next: SectionState): Tax1099BLot {
+  const term = lot.term ?? next.term;
+  const covered = lot.covered ?? next.covered;
+  if (term === lot.term && covered === lot.covered) return lot;
+  return {
+    ...lot,
+    ...(term !== undefined ? { term } : {}),
+    ...(covered !== undefined ? { covered } : {}),
+  };
+}
+
+function backfillLotContext(lots: Tax1099BLot[], next: SectionState): void {
+  for (let i = 0; i < lots.length; i += 1) {
+    const lot = lots[i];
+    if (lot !== undefined) lots[i] = inheritLotContext(lot, next);
+  }
+}
+
+function applyDraftContext(draft: LotDraft, next: SectionState): void {
+  if (draft.term === undefined && next.term !== undefined) draft.term = next.term;
+  if (draft.covered === undefined && next.covered !== undefined) draft.covered = next.covered;
+}
+
 function flushOnSectionChange(
   lots: Tax1099BLot[],
   draft: LotDraft | undefined,
@@ -82,6 +118,11 @@ function flushOnSectionChange(
   const next = cloneState(state);
   applyTermCovered(line, next);
   if (next.term === state.term && next.covered === state.covered) return draft;
+  if (isLateSectionFill(state, next)) {
+    backfillLotContext(lots, next);
+    if (draft !== undefined) applyDraftContext(draft, next);
+    return draft;
+  }
   pushFinished(lots, draft, state);
   return undefined;
 }

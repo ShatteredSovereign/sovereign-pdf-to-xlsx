@@ -5,6 +5,7 @@
  */
 import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
+import { isSummaryLine } from "./tax1099bSummary.js";
 
 /** Mutable money fields shared by 1099-B lot drafts. */
 export interface LotMoneyDraft {
@@ -20,11 +21,6 @@ const WASH_PHRASES: readonly string[] = ["wash sale", "box 1g"];
 interface LabelHit {
   readonly idx: number;
   readonly len: number;
-}
-
-function isSummaryLine(line: string): boolean {
-  const lower = line.toLowerCase();
-  return lower.includes("total") || lower.includes("summary");
 }
 
 function isWordChar(ch: string | undefined): boolean {

@@ -7,20 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Features
+
+- User-initiated `whats-new` and `check-update` changelog deltas read local `CHANGELOG.md` only, refuse symlink and vault paths, and never phone home in the background.
+
+### Bug fixes
+
+- Preserve Form 1099-B Box 2 short-term/long-term classification when the term line appears after a single labeled lot, without regressing multi-lot labeled-block section transitions or inline 5-lot parsing.
+- Exclude 1099-B category, subtotal, and summary rows such as `Total Short-Term Covered`, `Subtotal Long-Term Noncovered`, `Category A Total`, and `Category A` so they never double-count proceeds, basis, wash sales, or gain/loss.
 - Parse date-less single-line Form 1099-B lots with labeled `Proceeds`/`Basis`/`Cost`/`Wash`/`Gain` fields or positional money columns, defaulting absent wash-sale amounts to `$0` without copying basis into wash, and tying lot totals to the summary to the cent.
 - Flush an in-progress labeled-block 1099-B lot under the previous section's term and covered status before applying the next section header.
-- Check W-2 Box 4 Social Security tax withheld against the statutory annual SS tax cap (TY2025 `$10,918.20`, TY2026 `$11,439.00`) and flag material Box 6 Medicare discrepancies versus 1.45% of Box 5 plus 0.9% Additional Medicare Tax over `$200,000`.
 - Parse every lot on multi-lot Form 1099-B brokerage statements and raise `B1099_LOT_SUMMARY_MISMATCH` when lot proceeds, basis, or gain/loss do not tie to the reported summary to the cent.
 - Reject impossible calendar dates such as `2026-02-31` during CSV/statement/JSON intake, and fail closed in the reconcile gate on invalid dates or `incomplete` reconciliation status without writing a workbook.
-
-### Added
-- Year-less `MM/DD` bank-statement intake with deterministic December-to-January year inference from the statement period.
-- Posted-balance exclusion of `PENDING`/memo rows, trailing-minus and `DR`/`CR` sign parsing, and deterministic duplicate-transaction diagnostics.
-- W-2 Social Security wage-base cap flag, W-2 Box 12 letter codes, 1099-DIV qualified-dividend overflow flag, Form 1099-B parsing, full Schedule K-1 boxes 1–20, and preservation of already-masked TINs.
-- Fail-closed `RECONCILIATION_MISMATCH` gate that refuses to write a workbook unless `--allow-reconciliation-mismatch` is set.
-
-### Fixed
 - Parse `125.50-`, `125.50 DR`, and `125.50 CR` with exact integer-cent arithmetic, and reject impossible calendar dates such as `2026-02-31`.
 - Multi-page bank-statement stitching across repeated headers/footers, with exact integer-cent running-balance continuity and period tie-out (`opening + credits - debits === closing`).
 - Structured reconciliation diagnostics in JSON output and a dedicated `Reconciliation` worksheet, including discrepancy cents and the offending row/page index.
@@ -32,20 +30,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Flag non-finite and non-numeric money cells instead of reporting fidelity 100 (FM-029).
 - Reject incomplete descriptor reads instead of silently converting a short buffer (FM-007).
 
+### Tax-law updates
+
+- Check W-2 Box 4 Social Security tax withheld against the statutory annual SS tax cap (TY2025 `$10,918.20`, TY2026 `$11,439.00`) and flag material Box 6 Medicare discrepancies versus 1.45% of Box 5 plus 0.9% Additional Medicare Tax over `$200,000`.
+- W-2 Social Security wage-base cap flag, W-2 Box 12 letter codes, 1099-DIV qualified-dividend overflow flag, Form 1099-B parsing, full Schedule K-1 boxes 1–20, and preservation of already-masked TINs.
+
 ## [0.2.0] - 2026-12-24
 
-### Added
+### Features
+
 - Zero-telemetry offline build-age hint: bakes release date `2026-12-24` into the build and emits one stderr line suggesting `sovereign-pdf-to-xlsx check-update` on interactive TTYs once a build is >90 days old (silent in CI, pipes, `--json`, `--format=json`, `--quiet`, or with `NO_UPDATE_NOTIFIER`; zero network calls, watchers, or state files).
 - Explicit opt-in `update` and `check-update --apply` commands (with `--dry-run` and `--json`): detects global npm/pnpm/yarn/bun installs and upgrades via direct argument list (no shell), while leaving local `node_modules`, `npx` caches, and source checkouts untouched and printing the exact upgrade command.
+- Year-less `MM/DD` bank-statement intake with deterministic December-to-January year inference from the statement period.
+- Posted-balance exclusion of `PENDING`/memo rows, trailing-minus and `DR`/`CR` sign parsing, and deterministic duplicate-transaction diagnostics.
+- Fail-closed `RECONCILIATION_MISMATCH` gate that refuses to write a workbook unless `--allow-reconciliation-mismatch` is set.
 
 ## [0.1.1] - 2026-12-24
 
 ### Changed
+
 - Patch release with no code or behavior changes beyond the version number. It lets the GitHub Actions release workflow publish to npm through OIDC Trusted Publishing, with provenance.
 
 ## [0.1.0] - 2026-12-24
 
-### Added
+### Features
+
 - Deterministic zero-LLM pre-model sanitizer (`scanUntrustedText`, `sanitizeUntrustedDocument`, `neutralizeSpreadsheetFormula`) blocking Trojan Source bidi overrides, zero-width characters, Unicode tags, and prompt-injection payloads with quarantine support.
 - Least-privilege filesystem and network airgap policy (`resolveContainedPath`, `validateAirgapPolicy`, `validateInferenceEndpoint`) with symlink-escape and SSRF protection.
 - Financial table parsers (`parseCsvTables`, `parseJsonDocument`, `normalizeMoney`, `normalizeIsoDate`) compatible with `sovereign-pdf-extract`, `sovereign-ooxml-text-extract`, and `sovereign-file-intake` payloads plus sibling diagnostic cross-hints on unsupported formats.

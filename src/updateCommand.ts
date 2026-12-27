@@ -5,6 +5,10 @@
  */
 
 import { checkUpdate } from "./checkUpdate.js";
+import { changelogDeltaHasNotes, computeChangelogDelta } from "./changelogDelta.js";
+import type { ChangelogDelta } from "./changelogDelta.js";
+import { formatChangelogDelta } from "./changelogFormat.js";
+import { readLocalChangelogMarkdown } from "./changelogLoad.js";
 import { PACKAGE_NAME } from "./constants.js";
 import {
   applyUpdate,
@@ -40,6 +44,28 @@ function detectMode(io: CliIo): { readonly mode: InstallMode; readonly scriptPat
   return { mode: detectInstallMode({ scriptPath, env: io.env ?? {} }), scriptPath };
 }
 
+function resolveChangelogDelta(result: CheckUpdateResult, io: CliIo): ChangelogDelta | null {
+  if (!result.updateAvailable || result.latestVersion === null) return null;
+  const source =
+    io.changelogReleases ??
+    io.changelogMarkdown ??
+    readLocalChangelogMarkdown(io.scriptPath, io.cwd ?? "") ??
+    "";
+  return computeChangelogDelta(source, result.currentVersion, result.latestVersion);
+}
+
+function resultWithDelta(
+  result: CheckUpdateResult,
+  delta: ChangelogDelta | null,
+): CheckUpdateResult & { readonly changelogDelta?: ChangelogDelta } {
+  return delta === null ? result : { ...result, changelogDelta: delta };
+}
+
+function writeDeltaIfPresent(io: CliIo, delta: ChangelogDelta | null): void {
+  if (delta === null || !changelogDeltaHasNotes(delta)) return;
+  io.stdout("\n" + formatChangelogDelta(delta, { format: "text" }));
+}
+
 function describeOutcome(result: CheckUpdateResult, outcome: UpdateOutcome): string {
   const head = `Update available: ${result.currentVersion} -> ${result.latestVersion ?? ""} (install: ${outcome.installMode})`;
   if (outcome.applied) return `${head}\nUpdated with: ${outcome.upgradeCommand}\n`;
@@ -48,7 +74,13 @@ function describeOutcome(result: CheckUpdateResult, outcome: UpdateOutcome): str
   return `${head}\nThis install is not modified automatically. To upgrade, run:\n  ${outcome.upgradeCommand}\n`;
 }
 
-function finishApply(result: CheckUpdateResult, flags: UpdateFlags, io: CliIo): CliResult {
+function finishApply(
+  result: CheckUpdateResult,
+  flags: UpdateFlags,
+  io: CliIo,
+  delta: ChangelogDelta | null,
+): CliResult {
+  if (!flags.json) writeDeltaIfPresent(io, delta);
   const { mode, scriptPath } = detectMode(io);
   const outcome = applyUpdate({
     packageName: PACKAGE_NAME,
@@ -58,7 +90,7 @@ function finishApply(result: CheckUpdateResult, flags: UpdateFlags, io: CliIo): 
     ...(io.commandRunner !== undefined ? { runner: io.commandRunner } : {}),
   });
   if (flags.json) {
-    io.stdout(JSON.stringify({ ...result, update: outcome }) + "\n");
+    io.stdout(JSON.stringify({ ...resultWithDelta(result, delta), update: outcome }) + "\n");
     return { exitCode: outcome.error === undefined ? 0 : 1 };
   }
   if (outcome.error !== undefined) {
@@ -69,11 +101,17 @@ function finishApply(result: CheckUpdateResult, flags: UpdateFlags, io: CliIo): 
   return { exitCode: 0 };
 }
 
-function reportNoChange(result: CheckUpdateResult, flags: UpdateFlags, io: CliIo): CliResult {
+function reportNoChange(
+  result: CheckUpdateResult,
+  flags: UpdateFlags,
+  io: CliIo,
+  delta: ChangelogDelta | null,
+): CliResult {
   if (flags.json) {
-    io.stdout(JSON.stringify(result) + "\n");
+    io.stdout(JSON.stringify(resultWithDelta(result, delta)) + "\n");
   } else {
     io.stdout(`${result.message}\n`);
+    writeDeltaIfPresent(io, delta);
   }
   return { exitCode: result.status === "error" ? 1 : 0 };
 }
@@ -93,6 +131,7 @@ export async function handleUpdateCommand(
     return { exitCode: 2 };
   }
   const result = await checkUpdate(io.fetchImpl !== undefined ? { fetchImpl: io.fetchImpl } : {});
+  const delta = resolveChangelogDelta(result, io);
   const canApply = flags.apply && result.status !== "error" && result.updateAvailable;
-  return canApply ? finishApply(result, flags, io) : reportNoChange(result, flags, io);
+  return canApply ? finishApply(result, flags, io, delta) : reportNoChange(result, flags, io, delta);
 }
