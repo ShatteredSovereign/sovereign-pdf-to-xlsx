@@ -4,12 +4,14 @@
  * @packageDocumentation
  */
 import { collectDates } from "./bankDateMatch.js";
-import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
 import { formatIsoDate, normalizeIsoDate } from "./normalizers.js";
 import { applyLotMoney, assignPositionalMoney, inlineLotCutIndex } from "./tax1099bLotMoney.js";
-import { isSummaryLine } from "./tax1099bSummary.js";
+import { applyMunicipalMarker, applyMunicipalSection, isMunicipalTaxExemptText } from "./tax1099bMuni.js";
+import { isSummaryLine, type SummaryMoneyCol } from "./tax1099bSummary.js";
 import type { Tax1099BLot } from "./taxTypes.js";
+
+export { applyMunicipalMarker, isMunicipalTaxExemptText };
 
 export { isSummaryLine };
 
@@ -23,14 +25,18 @@ export interface LotDraft {
   proceedsCents?: number;
   basisCents?: number;
   washSaleCents?: number;
+  marketDiscountCents?: number;
   term?: "short-term" | "long-term";
   covered?: boolean;
+  isMunicipalTaxExempt?: boolean;
 }
 
 /** Running short-term/long-term and covered/noncovered section context. */
 export interface SectionState {
   term?: "short-term" | "long-term";
   covered?: boolean;
+  municipal?: boolean;
+  columns?: readonly SummaryMoneyCol[];
 }
 
 /** True when a line contains a case-insensitive needle. */
@@ -54,14 +60,6 @@ export function datesOnLine(line: string): string[] {
   return collectDates(line)
     .map((d) => isoFromMatched(d.raw, d.year, d.month, d.day))
     .filter((d): d is string => d !== undefined);
-}
-
-/** Reads the last money token on a line as integer cents. */
-export function lastMoneyCents(line: string): number | undefined {
-  const tokens = findMoneyTokens(line);
-  const last = tokens[tokens.length - 1];
-  if (last === undefined) return undefined;
-  return parseMoneyToCents(last) ?? undefined;
 }
 
 /** Returns text after the first matching label needle. */
@@ -109,6 +107,7 @@ function applyCovered(line: string, state: SectionState): void {
 export function applyTermCovered(line: string, state: SectionState): void {
   applyTerm(line, state);
   applyCovered(line, state);
+  applyMunicipalSection(line, state);
 }
 
 function hasLetter(line: string): boolean {
@@ -127,13 +126,13 @@ export function isInlineLotLine(line: string): boolean {
 }
 
 /** Applies labeled or positional money fields from one date-less inline lot line. */
-export function applyInlineLot(draft: LotDraft, line: string): void {
+export function applyInlineLot(draft: LotDraft, line: string, columns?: readonly SummaryMoneyCol[]): void {
   const cut = inlineLotCutIndex(line);
   const description = (cut <= 0 ? line : line.slice(0, cut)).trim();
   if (description !== "") draft.description = description;
   applyLotLabel(draft, line);
   if (draft.proceedsCents === undefined || draft.basisCents === undefined) {
-    assignPositionalMoney(draft, findMoneyTokens(line));
+    assignPositionalMoney(draft, findMoneyTokens(line), columns);
   }
   if (draft.washSaleCents === undefined) draft.washSaleCents = 0;
 }
@@ -161,6 +160,9 @@ export function applyLotLabel(draft: LotDraft, line: string): void {
   assignLotDate(draft, line, ["date sold", "box 1c"], "dateSold");
   applyLotMoney(draft, line);
   assignLotIds(draft, line);
+  if (isMunicipalTaxExemptText(line) || isMunicipalTaxExemptText(draft.description ?? "")) {
+    draft.isMunicipalTaxExempt = true;
+  }
 }
 
 function assignDefined<K extends keyof Tax1099BLot>(
@@ -175,21 +177,39 @@ function draftIsEmpty(draft: LotDraft): boolean {
   return draft.proceedsCents === undefined && draft.basisCents === undefined && draft.description === undefined;
 }
 
+function assignLotIdentity(lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] }, draft: LotDraft): void {
+  assignDefined(lot, "description", draft.description);
+  assignDefined(lot, "cusip", draft.cusip);
+  assignDefined(lot, "symbol", draft.symbol);
+  assignDefined(lot, "dateAcquired", draft.dateAcquired);
+  assignDefined(lot, "dateSold", draft.dateSold);
+}
+
+function assignLotAmounts(lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] }, draft: LotDraft): void {
+  assignDefined(lot, "proceedsCents", draft.proceedsCents);
+  assignDefined(lot, "basisCents", draft.basisCents);
+  assignDefined(lot, "washSaleCents", draft.washSaleCents ?? 0);
+  assignDefined(lot, "marketDiscountCents", draft.marketDiscountCents);
+}
+
+function assignLotFlags(
+  lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] },
+  draft: LotDraft,
+  state: SectionState,
+): void {
+  assignDefined(lot, "term", draft.term ?? state.term);
+  assignDefined(lot, "covered", draft.covered ?? state.covered);
+  if (draft.isMunicipalTaxExempt === true || state.municipal === true) lot.isMunicipalTaxExempt = true;
+}
+
 /** Finalizes a lot draft, computing gain/loss and inheriting section context. */
 export function finishLot(draft: LotDraft, state: SectionState): Tax1099BLot | undefined {
   if (draftIsEmpty(draft)) return undefined;
   const lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] } = {
     gainLossCents: (draft.proceedsCents ?? 0) - (draft.basisCents ?? 0) + (draft.washSaleCents ?? 0),
   };
-  assignDefined(lot, "description", draft.description);
-  assignDefined(lot, "cusip", draft.cusip);
-  assignDefined(lot, "symbol", draft.symbol);
-  assignDefined(lot, "dateAcquired", draft.dateAcquired);
-  assignDefined(lot, "dateSold", draft.dateSold);
-  assignDefined(lot, "proceedsCents", draft.proceedsCents);
-  assignDefined(lot, "basisCents", draft.basisCents);
-  assignDefined(lot, "washSaleCents", draft.washSaleCents ?? 0);
-  assignDefined(lot, "term", draft.term ?? state.term);
-  assignDefined(lot, "covered", draft.covered ?? state.covered);
+  assignLotIdentity(lot, draft);
+  assignLotAmounts(lot, draft);
+  assignLotFlags(lot, draft, state);
   return lot;
 }

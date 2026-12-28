@@ -65,12 +65,16 @@ export interface Tax1099BLot {
   readonly basisCents?: number;
   /** Wash-sale loss disallowed in integer cents. */
   readonly washSaleCents?: number;
+  /** Box 1f accrued market discount in integer cents when present. */
+  readonly marketDiscountCents?: number;
   /** Lot gain or loss in integer cents (proceeds - basis + wash sale). */
   readonly gainLossCents?: number;
   /** Holding-period term when present. */
   readonly term?: "short-term" | "long-term";
   /** True when basis was reported to the IRS (covered); false when noncovered. */
   readonly covered?: boolean;
+  /** True when the lot is a municipal / tax-exempt bond. */
+  readonly isMunicipalTaxExempt?: boolean;
 }
 
 /** Reported 1099-B summary totals used for lot-level tie-out. */

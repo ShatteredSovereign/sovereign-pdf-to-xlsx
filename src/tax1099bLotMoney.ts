@@ -5,18 +5,20 @@
  */
 import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
-import { isSummaryLine } from "./tax1099bSummary.js";
+import { isSummaryLine, type SummaryMoneyCol } from "./tax1099bSummary.js";
 
 /** Mutable money fields shared by 1099-B lot drafts. */
 export interface LotMoneyDraft {
   proceedsCents?: number;
   basisCents?: number;
   washSaleCents?: number;
+  marketDiscountCents?: number;
 }
 
 const PROCEEDS_PHRASES: readonly string[] = ["box 1d"];
 const BASIS_PHRASES: readonly string[] = ["cost or other basis", "cost basis", "box 1e"];
 const WASH_PHRASES: readonly string[] = ["wash sale", "box 1g"];
+const DISCOUNT_PHRASES: readonly string[] = ["accrued market discount", "market discount", "box 1f"];
 
 interface LabelHit {
   readonly idx: number;
@@ -77,15 +79,17 @@ function moneyAfterLabel(line: string, phrases: readonly string[], words: readon
   return parseMoneyToCents(token) ?? undefined;
 }
 
-/** Assigns proceeds, basis, and wash-sale amounts found on one labeled line. */
+/** Assigns proceeds, basis, wash-sale, and Box 1f amounts found on one labeled line. */
 export function applyLotMoney(draft: LotMoneyDraft, line: string): void {
   if (isSummaryLine(line)) return;
   const proceeds = moneyAfterLabel(line, PROCEEDS_PHRASES, ["proceeds"]);
   const basis = moneyAfterLabel(line, BASIS_PHRASES, ["basis", "cost"]);
   const wash = moneyAfterLabel(line, WASH_PHRASES, ["wash"]);
+  const discount = moneyAfterLabel(line, DISCOUNT_PHRASES, ["discount"]);
   if (proceeds !== undefined) draft.proceedsCents = proceeds;
   if (basis !== undefined) draft.basisCents = basis;
   if (wash !== undefined) draft.washSaleCents = wash;
+  if (discount !== undefined) draft.marketDiscountCents = discount;
 }
 
 /** Index of the first inline-lot label or money token, or the line length. */
@@ -97,15 +101,31 @@ export function inlineLotCutIndex(line: string): number {
     if (idx !== -1 && idx < cut) cut = idx;
   }
   const lower = line.toLowerCase();
-  for (const word of ["proceeds", "basis", "cost", "wash", "gain", "loss"]) {
+  for (const word of ["proceeds", "basis", "cost", "wash", "gain", "loss", "discount"]) {
     const idx = indexOfWord(lower, word);
     if (idx !== -1 && idx < cut) cut = idx;
   }
   return cut;
 }
 
-/** Maps positional proceeds, basis, and optional wash-sale tokens onto a lot draft. */
-export function assignPositionalMoney(draft: LotMoneyDraft, tokens: readonly string[]): void {
+function assignMappedMoney(draft: LotMoneyDraft, col: SummaryMoneyCol, cents: number): void {
+  if (col === "proceeds") draft.proceedsCents = cents;
+  else if (col === "basis") draft.basisCents = cents;
+  else if (col === "wash") draft.washSaleCents = cents;
+  else if (col === "discount") draft.marketDiscountCents = cents;
+}
+
+function assignColumnMoney(draft: LotMoneyDraft, tokens: readonly string[], columns: readonly SummaryMoneyCol[]): void {
+  for (let i = 0; i < columns.length; i += 1) {
+    const col = columns[i];
+    const token = tokens[i];
+    if (col === undefined || token === undefined) continue;
+    const cents = parseMoneyToCents(token);
+    if (cents !== null) assignMappedMoney(draft, col, cents);
+  }
+}
+
+function assignDefaultPositional(draft: LotMoneyDraft, tokens: readonly string[]): void {
   const proceeds = parseMoneyToCents(tokens[0] ?? "");
   const basis = parseMoneyToCents(tokens[1] ?? "");
   if (proceeds !== null) draft.proceedsCents = proceeds;
@@ -113,4 +133,21 @@ export function assignPositionalMoney(draft: LotMoneyDraft, tokens: readonly str
   if (tokens[2] === undefined) return;
   const wash = parseMoneyToCents(tokens[2]);
   if (wash !== null) draft.washSaleCents = wash;
+}
+
+function hasColumnMap(columns: readonly SummaryMoneyCol[] | undefined): columns is readonly SummaryMoneyCol[] {
+  return columns !== undefined && columns.length >= 2;
+}
+
+/** Maps positional proceeds, basis, and optional wash-sale tokens onto a lot draft. */
+export function assignPositionalMoney(
+  draft: LotMoneyDraft,
+  tokens: readonly string[],
+  columns?: readonly SummaryMoneyCol[],
+): void {
+  if (hasColumnMap(columns)) {
+    assignColumnMoney(draft, tokens, columns);
+    return;
+  }
+  assignDefaultPositional(draft, tokens);
 }

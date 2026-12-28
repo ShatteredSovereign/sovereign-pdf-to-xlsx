@@ -4,11 +4,12 @@
  * @packageDocumentation
  */
 import { collectDates } from "./bankDateMatch.js";
-import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
+import { assignPositionalMoney } from "./tax1099bLotMoney.js";
 import {
   applyInlineLot,
   applyLotLabel,
+  applyMunicipalMarker,
   applyTermCovered,
   assignLotIds,
   datesOnLine,
@@ -16,12 +17,11 @@ import {
   isInlineLotLine,
   isLotStart,
   isSummaryLine,
-  lastMoneyCents,
-  lineHas,
   type LotDraft,
   type SectionState,
 } from "./tax1099bLotFields.js";
-import type { Tax1099BLot, Tax1099BSummary } from "./taxTypes.js";
+import { readMoneyColumns } from "./tax1099bSummary.js";
+import type { Tax1099BLot } from "./taxTypes.js";
 
 function tabularDescription(line: string): string {
   const rawDate = collectDates(line)[0]?.raw;
@@ -30,14 +30,8 @@ function tabularDescription(line: string): string {
   return cut <= 0 ? line.trim() : line.slice(0, cut).trim();
 }
 
-function assignTabularMoney(draft: LotDraft, tokens: readonly string[]): void {
-  const proceeds = parseMoneyToCents(tokens[0] ?? "");
-  const basis = parseMoneyToCents(tokens[1] ?? "");
-  if (proceeds !== null) draft.proceedsCents = proceeds;
-  if (basis !== null) draft.basisCents = basis;
-  if (tokens[2] === undefined) return;
-  const wash = parseMoneyToCents(tokens[2]);
-  if (wash !== null) draft.washSaleCents = wash;
+function assignTabularMoney(draft: LotDraft, tokens: readonly string[], state: SectionState): void {
+  assignPositionalMoney(draft, tokens, state.columns);
 }
 
 function tabularLot(line: string, state: SectionState): Tax1099BLot | undefined {
@@ -48,8 +42,9 @@ function tabularLot(line: string, state: SectionState): Tax1099BLot | undefined 
   const draft: LotDraft = { description: tabularDescription(line) };
   if (dates[0] !== undefined) draft.dateAcquired = dates[0];
   if (dates[1] !== undefined) draft.dateSold = dates[1];
-  assignTabularMoney(draft, tokens);
+  assignTabularMoney(draft, tokens, state);
   assignLotIds(draft, line);
+  applyMunicipalMarker(draft, line, state);
   return finishLot(draft, state);
 }
 
@@ -62,7 +57,8 @@ function pushFinished(lots: Tax1099BLot[], draft: LotDraft | undefined, state: S
 function inlineLot(line: string, state: SectionState): Tax1099BLot | undefined {
   if (!isInlineLotLine(line)) return undefined;
   const draft: LotDraft = {};
-  applyInlineLot(draft, line);
+  applyInlineLot(draft, line, state.columns);
+  applyMunicipalMarker(draft, line, state);
   return finishLot(draft, state);
 }
 
@@ -70,6 +66,8 @@ function cloneState(state: SectionState): SectionState {
   const next: SectionState = {};
   if (state.term !== undefined) next.term = state.term;
   if (state.covered !== undefined) next.covered = state.covered;
+  if (state.municipal !== undefined) next.municipal = state.municipal;
+  if (state.columns !== undefined) next.columns = state.columns;
   return next;
 }
 
@@ -83,17 +81,24 @@ function keepsKnown<T>(prev: T | undefined, next: T | undefined): boolean {
 
 function isLateSectionFill(state: SectionState, next: SectionState): boolean {
   const filled = fillsUnset(state.term, next.term) || fillsUnset(state.covered, next.covered);
-  return filled && keepsKnown(state.term, next.term) && keepsKnown(state.covered, next.covered);
+  return filled && keepsKnown(state.term, next.term) && keepsKnown(state.covered, next.covered)
+    && keepsKnown(state.municipal, next.municipal);
+}
+
+function lotContextUnchanged(lot: Tax1099BLot, term: Tax1099BLot["term"], covered: Tax1099BLot["covered"], municipal: boolean): boolean {
+  return term === lot.term && covered === lot.covered && municipal === (lot.isMunicipalTaxExempt === true);
 }
 
 function inheritLotContext(lot: Tax1099BLot, next: SectionState): Tax1099BLot {
   const term = lot.term ?? next.term;
   const covered = lot.covered ?? next.covered;
-  if (term === lot.term && covered === lot.covered) return lot;
+  const municipal = lot.isMunicipalTaxExempt === true || next.municipal === true;
+  if (lotContextUnchanged(lot, term, covered, municipal)) return lot;
   return {
     ...lot,
     ...(term !== undefined ? { term } : {}),
     ...(covered !== undefined ? { covered } : {}),
+    ...(municipal ? { isMunicipalTaxExempt: true } : {}),
   };
 }
 
@@ -107,6 +112,7 @@ function backfillLotContext(lots: Tax1099BLot[], next: SectionState): void {
 function applyDraftContext(draft: LotDraft, next: SectionState): void {
   if (draft.term === undefined && next.term !== undefined) draft.term = next.term;
   if (draft.covered === undefined && next.covered !== undefined) draft.covered = next.covered;
+  if (draft.isMunicipalTaxExempt === undefined && next.municipal === true) draft.isMunicipalTaxExempt = true;
 }
 
 function flushOnSectionChange(
@@ -117,7 +123,7 @@ function flushOnSectionChange(
 ): LotDraft | undefined {
   const next = cloneState(state);
   applyTermCovered(line, next);
-  if (next.term === state.term && next.covered === state.covered) return draft;
+  if (next.term === state.term && next.covered === state.covered && next.municipal === state.municipal) return draft;
   if (isLateSectionFill(state, next)) {
     backfillLotContext(lots, next);
     if (draft !== undefined) applyDraftContext(draft, next);
@@ -135,14 +141,18 @@ function consumeLotLine(
 ): LotDraft | undefined {
   const open = flushOnSectionChange(lots, draft, state, line);
   applyTermCovered(line, state);
+  const columns = readMoneyColumns(line);
+  if (columns !== undefined) state.columns = columns;
   if (isLotStart(line)) {
     pushFinished(lots, open, state);
     const next: LotDraft = {};
     applyLotLabel(next, line);
+    applyMunicipalMarker(next, line, state);
     return next;
   }
   if (open !== undefined && !isSummaryLine(line)) {
     applyLotLabel(open, line);
+    applyMunicipalMarker(open, line, state);
     return open;
   }
   const parsed = tabularLot(line, state) ?? inlineLot(line, state);
@@ -162,36 +172,4 @@ export function parse1099BLots(text: string): Tax1099BLot[] {
   return lots;
 }
 
-function summaryAmount(lines: readonly string[], needles: readonly string[]): number | undefined {
-  for (const line of lines) {
-    if (!isSummaryLine(line)) continue;
-    if (!needles.some((n) => lineHas(line, n))) continue;
-    const cents = lastMoneyCents(line);
-    if (cents !== undefined) return cents;
-  }
-  return undefined;
-}
-
-function assignSummaryField(
-  summary: { -readonly [P in keyof Tax1099BSummary]: Tax1099BSummary[P] },
-  key: keyof Tax1099BSummary,
-  value: number | undefined,
-): void {
-  if (value !== undefined) summary[key] = value;
-}
-
-/** Reads reported 1099-B summary proceeds, basis, and gain/loss totals. */
-export function parse1099BSummary(text: string): Tax1099BSummary | undefined {
-  const lines = text.split(/\r?\n/);
-  const proceedsCents = summaryAmount(lines, ["proceeds"]);
-  const basisCents = summaryAmount(lines, ["cost", "basis"]);
-  const gainLossCents = summaryAmount(lines, ["gain", "loss"]);
-  if (proceedsCents === undefined && basisCents === undefined && gainLossCents === undefined) {
-    return undefined;
-  }
-  const summary: { -readonly [P in keyof Tax1099BSummary]: Tax1099BSummary[P] } = {};
-  assignSummaryField(summary, "proceedsCents", proceedsCents);
-  assignSummaryField(summary, "basisCents", basisCents);
-  assignSummaryField(summary, "gainLossCents", gainLossCents);
-  return summary;
-}
+export { parseReported1099BSummary as parse1099BSummary } from "./tax1099bSummaryTotals.js";

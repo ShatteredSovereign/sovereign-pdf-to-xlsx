@@ -5,6 +5,7 @@
  */
 import { extractBoxes, type BoxSpec } from "./taxBoxes.js";
 import { extractLabeledName, extractTaxYear } from "./taxDetect.js";
+import { isMunicipalTaxExemptText } from "./tax1099bLotFields.js";
 import { parse1099BLots, parse1099BSummary } from "./tax1099bLots.js";
 import { findMaskedEin, findMaskedSsn } from "./tinMask.js";
 import type { ParsedTaxForm, Tax1099BLot, Tax1099BSummary, TaxFormBox } from "./taxTypes.js";
@@ -15,6 +16,7 @@ const B_SPECS: readonly BoxSpec[] = [
   { box: "1c", label: "Date sold or disposed", needles: ["date sold", "box 1c"] },
   { box: "1d", label: "Proceeds", needles: ["proceeds", "box 1d"] },
   { box: "1e", label: "Cost or other basis", needles: ["cost or other basis", "cost basis", "box 1e"] },
+  { box: "1f", label: "Accrued market discount", needles: ["accrued market discount", "market discount", "box 1f"] },
   { box: "1g", label: "Wash sale loss disallowed", needles: ["wash sale", "box 1g"] },
   { box: "4", label: "Federal income tax withheld", needles: ["federal income tax withheld", "box 4"] },
 ];
@@ -30,7 +32,7 @@ function termBox(text: string): TaxFormBox | undefined {
   return undefined;
 }
 
-function sumLots(lots: readonly Tax1099BLot[], key: "proceedsCents" | "basisCents" | "washSaleCents"): number {
+function sumLots(lots: readonly Tax1099BLot[], key: "proceedsCents" | "basisCents" | "washSaleCents" | "marketDiscountCents"): number {
   let total = 0;
   for (const lot of lots) total += lot[key] ?? 0;
   return total;
@@ -48,7 +50,14 @@ function applyLotTotals(boxes: TaxFormBox[], lots: readonly Tax1099BLot[], summa
   upsertAmount(boxes, "1d", "Proceeds", summary?.proceedsCents ?? sumLots(lots, "proceedsCents"));
   upsertAmount(boxes, "1e", "Cost or other basis", summary?.basisCents ?? sumLots(lots, "basisCents"));
   upsertWashTotal(boxes, lots);
+  upsertDiscountTotal(boxes, lots);
   if (summary?.gainLossCents !== undefined) upsertAmount(boxes, "gain", "Gain or loss", summary.gainLossCents);
+}
+
+function upsertDiscountTotal(boxes: TaxFormBox[], lots: readonly Tax1099BLot[]): void {
+  const discount = sumLots(lots, "marketDiscountCents");
+  if (discount === 0 && !lots.some((lot) => lot.marketDiscountCents !== undefined)) return;
+  upsertAmount(boxes, "1f", "Accrued market discount", discount);
 }
 
 function upsertWashTotal(boxes: TaxFormBox[], lots: readonly Tax1099BLot[]): void {
@@ -82,6 +91,7 @@ function synthesizeLot(boxes: readonly TaxFormBox[], text: string): Tax1099BLot 
   const proceeds = boxAmount(boxes, "1d");
   const basis = boxAmount(boxes, "1e");
   const wash = boxAmount(boxes, "1g");
+  const discount = boxAmount(boxes, "1f");
   const description = boxes.find((b) => b.box === "1a")?.text;
   if (boxesLackLot(proceeds, basis, description)) return undefined;
   const lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] } = {
@@ -91,7 +101,9 @@ function synthesizeLot(boxes: readonly TaxFormBox[], text: string): Tax1099BLot 
   assignLotField(lot, "proceedsCents", proceeds);
   assignLotField(lot, "basisCents", basis);
   assignLotField(lot, "washSaleCents", wash);
+  assignLotField(lot, "marketDiscountCents", discount);
   assignLotTerm(lot, text);
+  if (isMunicipalTaxExemptText(description ?? "")) lot.isMunicipalTaxExempt = true;
   return lot;
 }
 
