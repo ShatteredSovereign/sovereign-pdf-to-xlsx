@@ -7,6 +7,7 @@ import { collectDates } from "./bankDateMatch.js";
 import { findMoneyTokens } from "./moneyTokens.js";
 import { formatIsoDate, normalizeIsoDate } from "./normalizers.js";
 import { applyLotMoney, assignPositionalMoney, inlineLotCutIndex } from "./tax1099bLotMoney.js";
+import { isRocBasisAdjustmentLine } from "./tax1099bRoc.js";
 import { applyMunicipalMarker, applyMunicipalSection, isMunicipalTaxExemptText } from "./tax1099bMuni.js";
 import { isSummaryLine, type SummaryMoneyCol } from "./tax1099bSummary.js";
 import type { Tax1099BLot } from "./taxTypes.js";
@@ -24,6 +25,7 @@ export interface LotDraft {
   dateSold?: string;
   proceedsCents?: number;
   basisCents?: number;
+  rocBasisAdjustmentCents?: number;
   washSaleCents?: number;
   marketDiscountCents?: number;
   term?: "short-term" | "long-term";
@@ -120,7 +122,7 @@ function hasLetter(line: string): boolean {
 
 /** True when a date-less line is a single-line 1099-B lot with proceeds and basis. */
 export function isInlineLotLine(line: string): boolean {
-  if (isSummaryLine(line) || isLotStart(line)) return false;
+  if (isSummaryLine(line) || isLotStart(line) || isRocBasisAdjustmentLine(line)) return false;
   if (datesOnLine(line).length >= 2) return false;
   return findMoneyTokens(line).length >= 2 && hasLetter(line);
 }
@@ -188,6 +190,7 @@ function assignLotIdentity(lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLo
 function assignLotAmounts(lot: { -readonly [P in keyof Tax1099BLot]: Tax1099BLot[P] }, draft: LotDraft): void {
   assignDefined(lot, "proceedsCents", draft.proceedsCents);
   assignDefined(lot, "basisCents", draft.basisCents);
+  assignDefined(lot, "rocBasisAdjustmentCents", draft.rocBasisAdjustmentCents);
   assignDefined(lot, "washSaleCents", draft.washSaleCents ?? 0);
   assignDefined(lot, "marketDiscountCents", draft.marketDiscountCents);
 }

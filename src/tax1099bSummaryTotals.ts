@@ -5,6 +5,7 @@
  */
 import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
+import { isRocBasisAdjustmentLine } from "./tax1099bRoc.js";
 import { isSummaryLine, readMoneyColumns, type SummaryMoneyCol } from "./tax1099bSummary.js";
 import type { Tax1099BSummary } from "./taxTypes.js";
 
@@ -99,6 +100,7 @@ function scanTable(scan: SummaryScan, line: string): void {
 }
 
 function scanSummaryLine(scan: SummaryScan, line: string): void {
+  if (isRocBasisAdjustmentLine(line)) return;
   scan.columns = readMoneyColumns(line) ?? scan.columns;
   scanLabeled(scan, line);
   scanTable(scan, line);

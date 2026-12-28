@@ -63,6 +63,8 @@ export interface Tax1099BLot {
   readonly proceedsCents?: number;
   /** Lot cost or other basis in integer cents. */
   readonly basisCents?: number;
+  /** Optional return-of-capital basis adjustment in integer cents. */
+  readonly rocBasisAdjustmentCents?: number;
   /** Wash-sale loss disallowed in integer cents. */
   readonly washSaleCents?: number;
   /** Box 1f accrued market discount in integer cents when present. */

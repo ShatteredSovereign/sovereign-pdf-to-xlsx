@@ -6,6 +6,7 @@
 import { collectDates } from "./bankDateMatch.js";
 import { findMoneyTokens } from "./moneyTokens.js";
 import { assignPositionalMoney } from "./tax1099bLotMoney.js";
+import { isRocBasisAdjustmentLine } from "./tax1099bRoc.js";
 import {
   applyInlineLot,
   applyLotLabel,
@@ -35,7 +36,7 @@ function assignTabularMoney(draft: LotDraft, tokens: readonly string[], state: S
 }
 
 function tabularLot(line: string, state: SectionState): Tax1099BLot | undefined {
-  if (isSummaryLine(line) || isLotStart(line)) return undefined;
+  if (isSummaryLine(line) || isLotStart(line) || isRocBasisAdjustmentLine(line)) return undefined;
   const dates = datesOnLine(line);
   const tokens = findMoneyTokens(line);
   if (dates.length < 2 || tokens.length < 2) return undefined;
