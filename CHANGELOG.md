@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Features
 
+- Capture optional Form 1099-B Box 1f `marketDiscountCents` and municipal/tax-exempt lot markers (`isMunicipalTaxExempt`) from labeled rows, table columns, and muni section headers.
 - User-initiated `whats-new` and `check-update` changelog deltas read local `CHANGELOG.md` only, refuse symlink and vault paths, and never phone home in the background.
 
 ### Bug fixes
 
+- Keep real 1099-B lots whose security names contain `TOTAL` (for example `VANGUARD TOTAL STK ETF`, `TOTALENERGIES SE`, and `FIDELITY TOTAL MARKET INDEX`) while still excluding true summary rows such as `Total Short-Term Covered`.
+- Parse 1099-B year-end summary `[proceeds, basis, gain/loss]` from labeled lines and 3-column or 4-column total rows without treating Box 1g wash-sale amounts as gain/loss.
 - Preserve Form 1099-B Box 2 short-term/long-term classification when the term line appears after a single labeled lot, without regressing multi-lot labeled-block section transitions or inline 5-lot parsing.
 - Exclude 1099-B category, subtotal, and summary rows such as `Total Short-Term Covered`, `Subtotal Long-Term Noncovered`, `Category A Total`, and `Category A` so they never double-count proceeds, basis, wash sales, or gain/loss.
 - Parse date-less single-line Form 1099-B lots with labeled `Proceeds`/`Basis`/`Cost`/`Wash`/`Gain` fields or positional money columns, defaulting absent wash-sale amounts to `$0` without copying basis into wash, and tying lot totals to the summary to the cent.
