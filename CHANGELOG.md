@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Bug fixes
 
+- Keep Form 1099-B `Cost or other basis` when a lot prints `Return of capital basis adjustment`, `basis adjustment`, or `ROC`, and capture that amount separately as optional `rocBasisAdjustmentCents`.
 - Keep real 1099-B lots whose security names contain `TOTAL` (for example `VANGUARD TOTAL STK ETF`, `TOTALENERGIES SE`, and `FIDELITY TOTAL MARKET INDEX`) while still excluding true summary rows such as `Total Short-Term Covered`.
 - Parse 1099-B year-end summary `[proceeds, basis, gain/loss]` from labeled lines and 3-column or 4-column total rows without treating Box 1g wash-sale amounts as gain/loss.
 - Preserve Form 1099-B Box 2 short-term/long-term classification when the term line appears after a single labeled lot, without regressing multi-lot labeled-block section transitions or inline 5-lot parsing.

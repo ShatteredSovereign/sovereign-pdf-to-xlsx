@@ -5,12 +5,14 @@
  */
 import { parseMoneyToCents } from "./moneyCents.js";
 import { findMoneyTokens } from "./moneyTokens.js";
+import { applyRocBasisAdjustment } from "./tax1099bRoc.js";
 import { isSummaryLine, type SummaryMoneyCol } from "./tax1099bSummary.js";
 
 /** Mutable money fields shared by 1099-B lot drafts. */
 export interface LotMoneyDraft {
   proceedsCents?: number;
   basisCents?: number;
+  rocBasisAdjustmentCents?: number;
   washSaleCents?: number;
   marketDiscountCents?: number;
 }
@@ -82,6 +84,7 @@ function moneyAfterLabel(line: string, phrases: readonly string[], words: readon
 /** Assigns proceeds, basis, wash-sale, and Box 1f amounts found on one labeled line. */
 export function applyLotMoney(draft: LotMoneyDraft, line: string): void {
   if (isSummaryLine(line)) return;
+  if (applyRocBasisAdjustment(draft, line)) return;
   const proceeds = moneyAfterLabel(line, PROCEEDS_PHRASES, ["proceeds"]);
   const basis = moneyAfterLabel(line, BASIS_PHRASES, ["basis", "cost"]);
   const wash = moneyAfterLabel(line, WASH_PHRASES, ["wash"]);
